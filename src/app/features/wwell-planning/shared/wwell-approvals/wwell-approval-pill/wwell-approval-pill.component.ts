@@ -2,6 +2,7 @@ import { ConnectedPosition, OverlayModule } from '@angular/cdk/overlay';
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { IntegratedRequirement } from '@models/wwell-planning/integrated-requirement.model';
 import { prefersReducedMotion } from '../../dynamic-form/motion.util';
@@ -19,7 +20,7 @@ const POPOVER_EXIT_MS = 140;
 @Component({
   selector: 'app-wwell-approval-pill',
   standalone: true,
-  imports: [OverlayModule, MatButtonModule, MatIconModule, MatTooltipModule, WwellApprovalWorkflowCardComponent],
+  imports: [OverlayModule, MatButtonModule, MatIconModule, MatProgressSpinnerModule, MatTooltipModule, WwellApprovalWorkflowCardComponent],
   templateUrl: './wwell-approval-pill.component.html',
   styleUrl: './wwell-approval-pill.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -29,8 +30,11 @@ export class WwellApprovalPillComponent {
   /** Null = no status known yet: the pill shows only the ring, muted. */
   readonly status = input<WwellStatusMeta | null>(null);
   readonly loading = input(false);
+  /** What is still running for this record (see wwellSapActivity). */
+  readonly activity = input<string | null>(null);
   readonly refresh = output<void>();
 
+  protected readonly isBusy = computed(() => this.loading() || this.activity() !== null);
   protected readonly chain = computed(() => this.approval().chain);
   protected readonly sapWfId = computed(() => this.approval().sapWfId);
   protected readonly approvedCount = computed(() => countApprovedSteps(this.chain()));

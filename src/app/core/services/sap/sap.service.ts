@@ -1,11 +1,23 @@
 import { HttpClient, HttpContext, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { SapTriggerRequest, SapTriggerResponse } from '@models/sap/sap-trigger.model';
 import { SapRecallResponse, SapWorkflowStatusResponse } from '@models/sap/sap-workflow-status.model';
 import { SKIP_AUTH } from '@interceptors/auth.interceptor';
 import { SKIP_AUTO_LOGOUT, SUPPRESS_GLOBAL_ERROR } from '@interceptors/error.interceptor';
 import { ExternalConfigService } from 'src/app/shared/services/external-config.service';
+
+/** What SAP reports while a new workflow is still starting up. "Initiator" is deliberately not matched. */
+const SAP_STARTING_STATUS = /\binitiat(ion|ed|ing)\b/i;
+const SAP_CLOSED_STATUS = /approve|reject|cancel|recall/i;
+const IN_PROGRESS_STATUS = 'In Progress';
+
+/** A workflow that is only starting up is shown and saved as "In Progress"; any other SAP text is kept as sent. */
+function withReadableStatus(response: SapWorkflowStatusResponse): SapWorkflowStatusResponse {
+  const text = response.header.wf_status_text;
+  if (!SAP_STARTING_STATUS.test(text) || SAP_CLOSED_STATUS.test(text)) return response;
+  return { ...response, header: { ...response.header, wf_status_text: IN_PROGRESS_STATUS } };
+}
 
 @Injectable({ providedIn: 'root' })
 export class SapService {
@@ -44,7 +56,9 @@ export class SapService {
    *  composite string. */
   getWorkflowStatus(processId: string, wfObjId: number): Observable<SapWorkflowStatusResponse> {
     const params = new HttpParams().set('process_id', processId).set('wf_obj_id', String(wfObjId)).set('native_response', 'false');
-    return this.http.get<SapWorkflowStatusResponse>(`${this.baseUrl}/display`, { params, context: this.sapContext });
+    return this.http
+      .get<SapWorkflowStatusResponse>(`${this.baseUrl}/display`, { params, context: this.sapContext })
+      .pipe(map(withReadableStatus));
   }
 
   /** Backs the IR "Recall" action, available once a record has a `sapWfId` (i.e. was already

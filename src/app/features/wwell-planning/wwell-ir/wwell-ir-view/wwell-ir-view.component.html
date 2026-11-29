@@ -24,7 +24,7 @@
       </div>
     </div>
     <div class="irv__header-actions">
-      @if (hasKnownStatus(ir())) {
+      @if (hasKnownStatus(ir()) && !isRecalling()) {
         <span class="irv__badge" [style.background]="badgeMeta(ir()).bg" [style.color]="badgeMeta(ir()).color">
           <span class="irv__badge-dot" [style.background]="badgeMeta(ir()).dot"></span>
           {{ badgeMeta(ir()).label }}
@@ -41,23 +41,27 @@
         </button>
       }
       @if (canRecall()) {
-        <button type="button" mat-stroked-button class="irv__edit-btn" [disabled]="isRecalling()" (click)="recallRequested.emit()">
+        <button type="button" mat-stroked-button class="irv__edit-btn" [disabled]="isRecalling() || isSapBusy()" (click)="recallRequested.emit()">
           @if (isRecalling()) {
             <mat-spinner diameter="16" />
           } @else {
             <mat-icon>undo</mat-icon>
           }
-          {{ isRecalling() ? 'Recalling…' : isRecallPending() ? 'Retry recall' : 'Recall' }}
+          Recall
         </button>
       }
-      <button type="button" mat-stroked-button class="irv__edit-btn" [disabled]="isRecalling() || isRecallPending()" (click)="editRequested.emit()">
-        <mat-icon>edit</mat-icon>
-        Edit
+      <button type="button" mat-stroked-button class="irv__edit-btn" [disabled]="isRecalling() || isSapBusy()" [attr.aria-busy]="isReopening()" (click)="editRequested.emit()">
+        @if (isReopening()) {
+          <mat-spinner diameter="16" />
+        } @else {
+          <mat-icon>edit</mat-icon>
+        }
+        {{ isReopening() ? 'Reopening…' : 'Edit' }}
       </button>
     </div>
   </header>
 
-  @if (isRecallPending()) {
+  @if (isRecalling()) {
     <p class="irv__recall-note" role="status">
       <mat-icon aria-hidden="true">hourglass_top</mat-icon>
       Waiting for SAP to confirm the recall. This IR is locked until then; you can keep working elsewhere.

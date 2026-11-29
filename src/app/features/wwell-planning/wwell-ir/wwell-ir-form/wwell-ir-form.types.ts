@@ -124,6 +124,7 @@ export interface WwellIrFormRawValue {
   readonly attachments: {
     readonly locationMap: WwellIrRawFileField;
     readonly initiationRequest: WwellIrRawFileField;
+    readonly locationMapMinistry: WwellIrRawFileField;
     readonly wlda: WwellIrRawFileField;
   };
 }

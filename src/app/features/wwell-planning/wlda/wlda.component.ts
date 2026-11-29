@@ -1,12 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatDialog } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { WldaLetter, WldaLetterView } from '@models/wwell-planning/wlda.model';
 import { ComponentCanDeactivate } from '@guards/unsaved-changes.guard';
-import { ScreenLoaderService } from '@shared/components/screen-loader/screen-loader.service';
 import { NotificationService } from '@shared/components/notification/notification.service';
 import { ActionConfirmDialogService } from '@shared/components/action-confirm-dialog/action-confirm-dialog.service';
 import { WwellApprovalWorkflowCardComponent } from '../shared/wwell-approvals/wwell-approval-workflow-card/wwell-approval-workflow-card.component';
@@ -18,13 +18,12 @@ import { WldaSheetComponent } from './wlda-sheet/wlda-sheet.component';
 import { WLDA_STATUS_META } from './wlda.config';
 import { downloadWldaPdf } from './wlda-pdf.util';
 import { WLDA_EMPTY_DRAFT, draftOfLetter, statusOfLetter, viewOfDraft, viewOfLetter, isWldaLocked, wldaCode, wldaLinkLabel, wldaKey, wldaWellName } from './wlda.util';
-import { WWELL_STATUS_COLORS, wwellStatusMeta } from '../shared/wwell-status.config';
-import { WWELL_RECALL_PENDING_STATUS, isWwellRecallPending } from '../shared/wwell-sap-progress.config';
+import { WWELL_SAP_PROGRESS, wwellSapActivity } from '../shared/wwell-sap-progress.config';
 
 @Component({
   selector: 'app-wlda',
   standalone: true,
-  imports: [FormsModule, MatButtonModule, MatIconModule, MatTooltipModule, WldaFormComponent, WldaSheetComponent, WwellApprovalWorkflowCardComponent],
+  imports: [FormsModule, MatButtonModule, MatIconModule, MatProgressSpinnerModule, MatTooltipModule, WldaFormComponent, WldaSheetComponent, WwellApprovalWorkflowCardComponent],
   templateUrl: './wlda.component.html',
   styleUrl: './wlda.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -34,14 +33,10 @@ export class WldaComponent implements ComponentCanDeactivate {
   private readonly confirmDialog = inject(ActionConfirmDialogService);
   private readonly notify = inject(NotificationService);
   private readonly dialog = inject(MatDialog);
-  private readonly screenLoader = inject(ScreenLoaderService);
 
   protected readonly searchTerm = signal('');
   protected readonly downloading = signal(false);
   protected readonly statusMeta = WLDA_STATUS_META;
-  /** A pending recall is still an open workflow, but is labelled as what it is waiting for. */
-  protected readonly recallPendingMeta = wwellStatusMeta(WWELL_RECALL_PENDING_STATUS, WWELL_STATUS_COLORS.amber);
-
   /** Sticky like the IR page: rows open in 'edit' until a row's eye icon (or the View toggle) switches to read-only. */
   protected readonly detailMode = signal<'view' | 'edit'>('edit');
   protected readonly viewTab = signal<'details' | 'letter'>('details');
@@ -86,25 +81,37 @@ export class WldaComponent implements ComponentCanDeactivate {
   /** Set by the Back arrow so the auto-select below doesn't immediately reopen what was just closed. */
   private readonly deselected = signal(false);
 
-  /** The page cannot be left while an SAP workflow action is running. */
+  protected readonly isSapBusy = computed(() => this.store.sapProgress() !== null);
+  protected readonly isReopening = computed(() => this.store.sapProgress() === WWELL_SAP_PROGRESS.reopening);
+  protected readonly isSubmitting = computed(() => {
+    const progress = this.store.sapProgress();
+    return progress === WWELL_SAP_PROGRESS.submitting || progress === WWELL_SAP_PROGRESS.updating;
+  });
+
+  /** The status badge of the open letter; a closed workflow is named with SAP's own word (Recalled, Rejected, …). */
+  protected readonly selectedBadge = computed(() => {
+    const view = this.view();
+    if (!view) return null;
+    const letter = this.store.selectedLetter();
+    return letter ? this.status(letter) : this.statusMeta[view.status];
+  });
+
+  /** Nothing else may be opened while an SAP workflow action is running. */
   canDeactivate(): boolean {
-    return this.store.sapProgress() === null;
+    const progress = this.store.sapProgress();
+    if (progress === null) return true;
+    this.notify.info(`Please wait until this finishes: ${progress}`);
+    return false;
   }
 
   @HostListener('window:beforeunload', ['$event'])
   protected onBeforeUnload(event: BeforeUnloadEvent): void {
-    if (this.canDeactivate()) return;
+    if (!this.isSapBusy()) return;
     event.preventDefault();
     event.returnValue = '';
   }
 
   constructor() {
-    effect(() => {
-      const progress = this.store.sapProgress();
-      untracked(() => (progress ? this.screenLoader.show(progress) : this.screenLoader.hide()));
-    });
-    inject(DestroyRef).onDestroy(() => this.screenLoader.hide());
-
     // Like the IR page, opening WLDA lands on the first letter instead of an empty detail pane.
     effect(() => {
       if (this.deselected() || this.store.draft() || this.store.selectedKey() !== null) return;
@@ -122,7 +129,7 @@ export class WldaComponent implements ComponentCanDeactivate {
   protected detailRows(view: WldaLetterView): readonly { label: string; value: string }[] {
     return [
       { label: 'Letter', value: view.code },
-      { label: 'Status', value: (this.store.selectedRecallPending() ? this.recallPendingMeta : this.statusMeta[view.status]).label },
+      { label: 'Status', value: (this.selectedBadge() ?? this.statusMeta[view.status]).label },
       { label: 'Field', value: view.field },
       { label: 'Well Number', value: view.wellNumber },
       { label: 'Well Type', value: view.wellType },
@@ -149,7 +156,14 @@ export class WldaComponent implements ComponentCanDeactivate {
   }
 
   protected status(letter: WldaLetter) {
-    return isWwellRecallPending(letter.sapWfStatus) ? this.recallPendingMeta : this.statusMeta[statusOfLetter(letter)];
+    const category = statusOfLetter(letter);
+    const meta = this.statusMeta[category];
+    const sapText = letter.sapWfStatus?.trim();
+    return category === 'rejected' && sapText ? { ...meta, label: sapText } : meta;
+  }
+
+  protected isRecalling(letter: WldaLetter): boolean {
+    return this.store.recallRequestingKeys().includes(wldaKey(letter));
   }
 
   protected isActive(letter: WldaLetter): boolean {
@@ -250,6 +264,15 @@ export class WldaComponent implements ComponentCanDeactivate {
   /** What the shared Approval Workflow card renders: the live chain plus the workflow id (null = never submitted). */
   protected readonly approval = computed(() => ({ chain: this.store.approvalChain(), sapWfId: this.store.selectedLetter()?.sapWfId ?? null }));
 
+  /** What the approval workflow panel should show as still running for the open letter. */
+  protected readonly approvalActivity = computed(() =>
+    wwellSapActivity({
+      progress: this.store.sapProgress(),
+      isRecalling: this.store.selectedRecallBusy(),
+      isLoading: this.store.approvalLoading(),
+    }),
+  );
+
   protected refreshApproval(): void {
     this.store.refreshApproval();
   }
@@ -257,18 +280,16 @@ export class WldaComponent implements ComponentCanDeactivate {
   protected recall(): void {
     const letter = this.store.selectedLetter();
     if (!letter) return;
-    const isRetry = this.store.selectedRecallPending();
     this.confirmDialog
       .open({
-        title: isRetry ? 'Send this recall again?' : 'Recall this WLDA letter?',
-        ...(isRetry ? { subtitle: 'SAP has not confirmed the recall yet. The app checks SAP again and, if needed, resends it.' } : {}),
+        title: 'Recall this WLDA letter?',
         rows: [
           { label: 'Letter', value: wldaCode(letter.ltrId) },
           { label: 'Well', value: wldaWellName(letter) || '—' },
         ],
-        confirmLabel: isRetry ? 'Send Again' : 'Recall',
+        confirmLabel: 'Recall',
         severity: 'warning',
-        hint: 'The letter returns to Draft once SAP confirms. Only this letter is locked meanwhile.',
+        hint: 'Only this letter is locked until SAP confirms. You can keep working elsewhere.',
       })
       .subscribe(confirmed => {
         if (!confirmed) return;
@@ -342,6 +363,7 @@ export class WldaComponent implements ComponentCanDeactivate {
 
   /** Runs `proceed` straight away unless an open draft has unsaved changes, which need a Discard first. */
   private guardUnsaved(proceed: () => void): void {
+    if (!this.canDeactivate()) return;
     if (!this.store.draft() || !this.store.isDirty()) {
       proceed();
       return;

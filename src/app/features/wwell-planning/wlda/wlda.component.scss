@@ -842,3 +842,20 @@
 
   mat-icon { flex: none; width: 16px; height: 16px; font-size: 16px; }
 }
+
+.wlda__badge-spinner {
+  flex: none;
+  --mat-progress-spinner-active-indicator-color: currentColor;
+  --mdc-circular-progress-active-indicator-color: currentColor;
+}
+
+// The button loaders take the icon's place and colour.
+.wlda__ghost,
+.wlda__save,
+.wlda__mode-btn {
+  mat-spinner {
+    flex: none;
+    --mat-progress-spinner-active-indicator-color: currentColor;
+    --mdc-circular-progress-active-indicator-color: currentColor;
+  }
+}

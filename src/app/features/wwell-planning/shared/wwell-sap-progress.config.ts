@@ -19,17 +19,33 @@ export const WWELL_SAP_PENDING = {
 /** How long one status read or status write may take before the app stops waiting. */
 export const WWELL_SAP_STATUS_TIMEOUT_MS = 120_000;
 
-/** Saved on a record from when its recall is sent until SAP confirms it. The record is locked meanwhile. */
-export const WWELL_RECALL_PENDING_STATUS = 'Recall Pending';
-
-export function isWwellRecallPending(status: string | null | undefined): boolean {
-  return status?.trim().toLowerCase() === WWELL_RECALL_PENDING_STATUS.toLowerCase();
-}
-
-/** A pending recall is checked every 5 seconds for the first 3 minutes, then every 30 seconds. */
+/** While a recall runs, SAP's status is read this often, for at most this long. */
 export const WWELL_RECALL_POLL_MS = 5_000;
-export const WWELL_RECALL_FAST_POLLS = 36;
-export const WWELL_RECALL_SLOW_POLL_MS = 30_000;
+export const WWELL_RECALL_WAIT_LIMIT_MS = 600_000;
 
-/** How long to wait for SAP to answer the recall itself before only watching its status. */
+/** How long to wait for SAP to answer the recall itself before only reading its status. */
 export const WWELL_RECALL_REQUEST_TIMEOUT_MS = 300_000;
+
+/** What the approval workflow panel says, under its progress bar, while SAP work is still running. */
+export const WWELL_SAP_ACTIVITY = {
+  submitting: 'Submitting to SAP…',
+  reading: 'Getting the latest status from SAP…',
+  reopening: 'Returning to Draft…',
+  recalling: 'Waiting for SAP to confirm the recall…',
+} as const;
+
+export const WWELL_SAP_ACTIVITY_HINT = 'This can take a minute or more.';
+
+/** What is running for the record on screen, or null when its status is final. */
+export function wwellSapActivity(state: {
+  readonly progress: string | null;
+  readonly isRecalling: boolean;
+  readonly isLoading: boolean;
+}): string | null {
+  if (state.progress === WWELL_SAP_PROGRESS.submitting || state.progress === WWELL_SAP_PROGRESS.updating) {
+    return WWELL_SAP_ACTIVITY.submitting;
+  }
+  if (state.progress === WWELL_SAP_PROGRESS.reopening) return WWELL_SAP_ACTIVITY.reopening;
+  if (state.isRecalling) return WWELL_SAP_ACTIVITY.recalling;
+  return state.isLoading ? WWELL_SAP_ACTIVITY.reading : null;
+}

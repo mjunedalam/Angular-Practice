@@ -59,7 +59,7 @@ function buildRaw(overrides: Partial<WwellIrFormRawValue> = {}): WwellIrFormRawV
         estimatedPumpDepthFt: 150,
       },
     },
-    attachments: { locationMap: { file: [] }, initiationRequest: { file: [new File(['x'], 'init.pdf')] }, wlda: { file: [] } },
+    attachments: { locationMap: { file: [] }, initiationRequest: { file: [new File(['x'], 'init.pdf')] }, wlda: { file: [] }, locationMapMinistry: { file: [] } },
     ...overrides,
   };
 }

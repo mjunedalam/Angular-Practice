@@ -6,7 +6,7 @@
            stylesheet / below) map straight onto a 0–100% fill with no circumference math here. -->
       <svg
         class="approval-card__ring"
-        [class.approval-card__ring--loading]="loading()"
+        [class.approval-card__ring--loading]="activityText() !== null"
         viewBox="0 0 40 40"
         aria-hidden="true"
       >
@@ -30,8 +30,8 @@
     </div>
     <div class="approval-card__head-text">
       <h2 class="approval-card__title">Approval Workflow</h2>
-      @if (loading()) {
-        <p class="approval-card__progress">Loading status…</p>
+      @if (activityText() !== null && !ir().chain.length) {
+        <p class="approval-card__progress">Please wait…</p>
       } @else if (ir().sapWfId === null) {
         <p class="approval-card__progress">Not yet submitted for review.</p>
       } @else {
@@ -45,16 +45,24 @@
         class="approval-card__refresh-btn"
         aria-label="Refresh approval status"
         title="Refresh approval status"
-        [disabled]="loading()"
+        [disabled]="activityText() !== null"
+        [attr.aria-busy]="activityText() !== null"
         (click)="onRefresh()"
       >
-        <mat-icon>refresh</mat-icon>
+        <mat-icon [class.approval-card__spin]="activityText() !== null">refresh</mat-icon>
       </button>
     }
   </header>
+  @if (activityText(); as text) {
+    <div class="approval-card__activity" role="status">
+      <mat-progress-bar mode="indeterminate" aria-label="SAP workflow in progress" />
+      <p class="approval-card__activity-text">{{ text }}</p>
+      <p class="approval-card__activity-hint">{{ activityHint }}</p>
+    </div>
+  }
   @if (ir().sapWfId !== null) {
     <app-wwell-approval-timeline [steps]="ir().chain" [orientation]="'vertical'" />
-  } @else {
+  } @else if (activityText() === null) {
     <p class="approval-card__empty">Submit this record for review to start a SAP approval workflow.</p>
   }
 </div>

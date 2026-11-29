@@ -417,6 +417,18 @@ export const WWELL_IR_FORM_SCHEMA: readonly WwellFormStepConfig[] = [
           },
         ],
       },
+      {
+        key: 'locationMapMinistry',
+        title: 'Location Map for Ministry',
+        fields: [
+          {
+            key: 'file',
+            label: 'Location Map for Ministry',
+            type: 'file',
+            placeholder: 'Click to attach file...',
+          },
+        ],
+      },
     ],
   },
 ];

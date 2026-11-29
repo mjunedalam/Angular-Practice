@@ -14,7 +14,7 @@ export interface WwellIrAttachmentSlotConfig {
 }
 
 /**
- * The IR's attachment slots, in the order they're appended to the letter PDF as trailing pages.
+ * The IR's attachment slots, in the order the screens list them (page order in a report: see irReportAttachments).
  * Single source of truth for both the editor cards and the letter view, so the two can't drift.
  */
 export const WWELL_IR_ATTACHMENT_SLOTS: readonly WwellIrAttachmentSlotConfig[] = [
@@ -42,7 +42,29 @@ export const WWELL_IR_ATTACHMENT_SLOTS: readonly WwellIrAttachmentSlotConfig[] =
     required: true,
     hint: 'WLDA document — appended to the letter after the initiation request and sent to SAP on submit.',
   },
+  {
+    slot: 'location-map-ministry',
+    number: '7.4',
+    label: 'Location Map for Ministry',
+    icon: 'public',
+    required: false,
+    hint: 'Optional — replaces the Location Map in the report downloaded for Ministry use. Not sent to SAP.',
+  },
 ];
+
+/** Who the downloaded IR report is for. */
+export type WwellIrReportAudience = 'aramco' | 'ministry';
+
+export const WWELL_IR_MINISTRY_MAP_SLOT: IrAttachmentSlot = 'location-map-ministry';
+
+/** The files appended to a report, in page order. Both reports carry the same documents, except that each has its own
+ *  location map in the first place. */
+export function irReportAttachments(attachments: readonly IrAttachment[], audience: WwellIrReportAudience): readonly IrAttachment[] {
+  const mapSlot: IrAttachmentSlot = audience === 'ministry' ? WWELL_IR_MINISTRY_MAP_SLOT : 'location-map';
+  return WWELL_IR_ATTACHMENT_SLOTS.filter(config => config.slot !== WWELL_IR_MINISTRY_MAP_SLOT).flatMap(config =>
+    irAttachmentsFor(attachments, config.slot === 'location-map' ? mapSlot : config.slot),
+  );
+}
 
 /**
  * Restricted to what the backend can actually embed as PDF pages (see agwa-planning's

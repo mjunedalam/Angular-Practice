@@ -1,7 +1,7 @@
-import { HttpContext, HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject } from '@angular/core';
 import { patchState, signalStore, withComputed, withHooks, withMethods, withState } from '@ngrx/signals';
-import { Observable, catchError, concatMap, forkJoin, from, last, map, of, switchMap, tap, throwError, timeout, TimeoutError } from 'rxjs';
+import { Observable, catchError, concatMap, finalize, forkJoin, from, last, map, of, switchMap, tap, throwError, timeout, TimeoutError } from 'rxjs';
 import { WldaAttachment, WldaDraft, WldaLetter, WldaPrewap } from '@models/wwell-planning/wlda.model';
 import { environment } from '@env/environment';
 import { SapAttachmentFile } from '@models/sap/sap-trigger.model';
@@ -11,17 +11,14 @@ import { SapService } from '@services/sap/sap.service';
 import { NotificationService } from '@shared/components/notification/notification.service';
 import { AuthStore } from 'src/app/features/auth/store/auth.store';
 import { mapSapWorkflowStatusToApprovalChain } from '../../wwell-ir/wwell-ir-form/wwell-ir-approval.mapper';
-import { isSapWorkflowRecalled } from '../../wwell-ir/wwell-ir.config';
 import { WwellIrService } from '../../wwell-ir/wwell-ir.service';
 import {
   WWELL_SAP_PENDING,
   WWELL_SAP_PROGRESS,
   WWELL_SAP_STATUS_TIMEOUT_MS,
   WwellSapProgress,
-  isWwellRecallPending,
 } from '../../shared/wwell-sap-progress.config';
-import { WwellRecallRecord, WwellRecallService, WwellWorkflowState } from '../../shared/wwell-recall.service';
-import { SUPPRESS_GLOBAL_ERROR } from '@interceptors/error.interceptor';
+import { WwellRecallService } from '../../shared/wwell-recall.service';
 import { attachmentReadError } from '../../shared/wwell-attachment-error.util';
 import { WldaService } from '../wlda.service';
 import { WLDA_SAP_PROCESS_ID, WLDA_SAP_SCENARIO_ID, WLDA_SAP_WF_STATUS_APPROVED, WLDA_SAP_WF_STATUS_DRAFT, WLDA_SAP_WF_STATUS_IN_PROGRESS, buildWldaSapWorkflowTitle } from '../wlda.config';
@@ -66,7 +63,7 @@ interface WldaState {
   /** The selected letter's SAP approval chain (read live from SAP's GET /display) and whether it is loading. */
   readonly approvalChain: readonly ApprovalChainStep[];
   readonly approvalLoading: boolean;
-  /** Letters whose recall request is out (by wldaKey). Pending ones are known from their status instead. */
+  /** Letters (by wldaKey) whose recall is running: sent, and SAP has not closed the workflow yet. */
   readonly recallRequestingKeys: readonly string[];
   /** The current step of a running SAP workflow action; the page is blocked while it is set. */
   readonly sapProgress: string | null;
@@ -155,17 +152,14 @@ export const WldaStore = signalStore(
       if (selectedLetter() || current.prewapSeq !== null) return prewaps().find(plan => plan.prewapSeq === current.prewapSeq) ?? null;
       return findPlanForWell(prewaps(), current.field, current.wellNumber);
     });
-    /** The selected letter's recall request is out. */
+    /** The selected letter's recall is running. */
     const selectedRecallBusy = computed(() => {
       const key = selectedKey();
       return key !== null && recallRequestingKeys().includes(key);
     });
-    /** SAP accepted the selected letter's recall but has not confirmed it yet. */
-    const selectedRecallPending = computed(() => isWwellRecallPending(selectedLetter()?.sapWfStatus));
     return {
       selectedLetter,
       selectedRecallBusy,
-      selectedRecallPending,
       draftPlan,
       draftFieldErrors: computed(() => {
         const current = draft();
@@ -288,43 +282,57 @@ export const WldaStore = signalStore(
       return store.letters().find(item => wldaKey(item) === key);
     }
 
-    /**
-     * Saves SAP's live status on the letter, so the list and the database follow SAP. "Approved" is stored as
-     * 'APPROVED' (get_wlda_letters_prc's current_flg matches it exactly) together with the last approval date.
-     * Returns the write; a failed one is ignored here because the next view tries again.
-     */
-    function syncStatus(letter: WldaLetter, statusText: string, chain: readonly ApprovalChainStep[]): Observable<unknown> {
-      // The recall service saves a pending recall's outcome.
-      if (isWwellRecallPending(letter.sapWfStatus)) {
-        followRecall(letter);
-        return of(null);
-      }
-      // A recall SAP confirmed after the app stopped waiting for it: the letter goes back to Draft now.
-      if (isSapWorkflowRecalled(statusText)) return writeDraft(letter).pipe(catchError(() => of(null)));
-      const isApproved = /^approved$/i.test(statusText.trim());
-      const sapWfStatus = isApproved ? WLDA_SAP_WF_STATUS_APPROVED : statusText;
+    /** The letter being reset to Draft for editing: a SAP reply arriving meanwhile must not write its old workflow back. */
+    let reopeningKey: string | null = null;
+
+    /** How SAP's status is stored on a letter. "Approved" is stored as 'APPROVED' (get_wlda_letters_prc's current_flg
+     *  matches it exactly) together with the last approval date; any other text is kept as sent. */
+    function storedStatusOf(letter: WldaLetter, statusText: string, chain: readonly ApprovalChainStep[]) {
+      const isApproved = /^approved$/i.test(statusText);
       const approvalDates = chain.flatMap(step => (step.status === 'approved' && step.date ? [step.date] : [])).sort();
-      const sapWfAprvDt = isApproved ? (approvalDates.at(-1) ?? letter.sapWfAprvDt) : letter.sapWfAprvDt;
-      if (letter.sapWfStatus === sapWfStatus && letter.sapWfAprvDt === sapWfAprvDt) return of(null);
-      const key = wldaKey(letter);
-      patchState(store, { letters: store.letters().map(item => (wldaKey(item) === key ? { ...item, sapWfStatus, sapWfAprvDt } : item)) });
+      return {
+        sapWfStatus: isApproved ? WLDA_SAP_WF_STATUS_APPROVED : statusText,
+        sapWfAprvDt: isApproved ? (approvalDates.at(-1) ?? letter.sapWfAprvDt) : letter.sapWfAprvDt,
+      };
+    }
+
+    /** A failed write is ignored here: the next click or refresh writes it again. */
+    function writeStatus(letter: WldaLetter): Observable<unknown> {
       return wldaService
-        .updateLetter(letter.prewapSeq, letter.ltrId, { ltrRmks: letter.ltrRmks, sapWfId: letter.sapWfId, sapWfStatus, sapWfAprvDt })
+        .updateLetter(letter.prewapSeq, letter.ltrId, {
+          ltrRmks: letter.ltrRmks,
+          sapWfId: letter.sapWfId,
+          sapWfStatus: letter.sapWfStatus,
+          sapWfAprvDt: letter.sapWfAprvDt,
+        })
         .pipe(timeout(WWELL_SAP_STATUS_TIMEOUT_MS), catchError(() => of(null)));
     }
 
-    /** Reads SAP's status and saves it, keeping the screen blocked until both are done. Used after a submit and by the
-     *  manual refresh; unlike loadApproval it still saves when another letter is selected. */
-    function fetchAndSaveStatus(letter: WldaLetter, progress: WwellSapProgress, onDone: () => void): void {
+    /** Shows SAP's latest status on the letter and returns the write, so the list and the database follow SAP.
+     *  `isForced` writes even when the screen already shows it. */
+    function syncStatus(letter: WldaLetter, statusText: string, chain: readonly ApprovalChainStep[], isForced = false): Observable<unknown> {
+      if (wldaKey(letter) === reopeningKey) return of(null);
+      const text = statusText?.trim();
+      // A blank text says nothing new.
+      if (!text) return of(null);
+      const stored = storedStatusOf(letter, text, chain);
+      if (!isForced && letter.sapWfStatus === stored.sapWfStatus && letter.sapWfAprvDt === stored.sapWfAprvDt) return of(null);
       const key = wldaKey(letter);
-      if (letter.sapWfId == null) {
-        onDone();
-        return;
-      }
-      const finish = () => {
-        patchState(store, { sapProgress: null, approvalLoading: false });
-        onDone();
-      };
+      patchState(store, { letters: store.letters().map(item => (wldaKey(item) === key ? { ...item, ...stored } : item)) });
+      return writeStatus({ ...letter, ...stored });
+    }
+
+    function notifyReadFailure(err: unknown): void {
+      if (err instanceof TimeoutError) notify.warn(WWELL_SAP_PENDING.status);
+      else notify.error(sapErrorMessage(err, 'Failed to load the SAP approval workflow status'));
+    }
+
+    /** The refresh button: reads SAP's latest status and saves it; unlike loadApproval it still saves when another
+     *  letter is selected. */
+    function fetchAndSaveStatus(letter: WldaLetter, progress: WwellSapProgress): void {
+      const key = wldaKey(letter);
+      if (letter.sapWfId == null) return;
+      const finish = () => patchState(store, { sapProgress: null, approvalLoading: false });
       patchState(store, { sapProgress: progress, approvalLoading: true });
       sap
         .getWorkflowStatus(WLDA_SAP_PROCESS_ID, letter.sapWfId)
@@ -335,17 +343,38 @@ export const WldaStore = signalStore(
             if (current.sapWfId !== letter.sapWfId) return of(null);
             const chain = mapSapWorkflowStatusToApprovalChain(status);
             if (store.selectedKey() === key) patchState(store, { approvalChain: chain });
-            return syncStatus(current, status.header.wf_status_text, chain);
+            return syncStatus(current, status.header.wf_status_text, chain, true);
           }),
         )
         .subscribe({
           complete: finish,
           error: (err: unknown) => {
-            if (err instanceof TimeoutError) notify.warn(WWELL_SAP_PENDING.status);
-            else notify.error(sapErrorMessage(err, 'Failed to load the SAP approval workflow status'));
+            notifyReadFailure(err);
             finish();
           },
         });
+    }
+
+    /** After a submit: the letter as it should now be shown, with SAP's latest status read and saved. If it can't be
+     *  read, "In Progress" (already saved) is kept. */
+    function readSubmittedStatus(letter: WldaLetter): Observable<{ letter: WldaLetter; chain: readonly ApprovalChainStep[] }> {
+      const unread = { letter, chain: [] as readonly ApprovalChainStep[] };
+      if (letter.sapWfId == null) return of(unread);
+      return sap.getWorkflowStatus(WLDA_SAP_PROCESS_ID, letter.sapWfId).pipe(
+        timeout(WWELL_SAP_STATUS_TIMEOUT_MS),
+        concatMap(status => {
+          const chain = mapSapWorkflowStatusToApprovalChain(status);
+          const text = status.header.wf_status_text?.trim();
+          if (!text) return of({ letter, chain });
+          const latest: WldaLetter = { ...letter, ...storedStatusOf(letter, text, chain) };
+          const write$ = latest.sapWfStatus === letter.sapWfStatus ? of(null) : writeStatus(latest);
+          return write$.pipe(map(() => ({ letter: latest, chain })));
+        }),
+        catchError((err: unknown) => {
+          notifyReadFailure(err);
+          return of(unread);
+        }),
+      );
     }
 
     /** Back to an unsubmitted Draft: workflow id and approval date cleared, status "Draft". Emits the reset letter. */
@@ -367,7 +396,8 @@ export const WldaStore = signalStore(
     /** Used when the user reopens a closed workflow for editing. A failed write leaves the letter locked. */
     function resetToDraft(letter: WldaLetter): void {
       patchState(store, { sapProgress: WWELL_SAP_PROGRESS.reopening });
-      writeDraft(letter).subscribe({
+      reopeningKey = wldaKey(letter);
+      writeDraft(letter).pipe(finalize(() => (reopeningKey = null))).subscribe({
         next: fresh => {
           const isOpen = store.selectedKey() === wldaKey(letter);
           patchState(store, { sapProgress: null, ...(isOpen ? { draft: draftOfLetter(fresh) } : {}) });
@@ -381,74 +411,29 @@ export const WldaStore = signalStore(
       });
     }
 
-    /** Shows a letter's stored workflow: Draft once the id is gone, otherwise the saved status. */
-    function applyRecallState(key: string, state: WwellWorkflowState): void {
-      const isDraft = state.wfId === null;
-      patchState(store, {
-        letters: store.letters().map(item =>
-          wldaKey(item) === key
-            ? { ...item, sapWfId: state.wfId, sapWfStatus: state.wfStatus, sapWfAprvDt: isDraft ? null : item.sapWfAprvDt }
-            : item,
-        ),
-        ...(isDraft && store.selectedKey() === key ? { approvalChain: [], approvalLoading: false } : {}),
-      });
-    }
-
-    /** How the recall service reads, saves and shows this letter. It may outlive this screen. */
-    function recallRecord(letter: WldaLetter, wfId: number): WwellRecallRecord {
-      const key = wldaKey(letter);
-      const quiet = () => new HttpContext().set(SUPPRESS_GLOBAL_ERROR, true);
-      const read = () => wldaService.getLetter(letter.prewapSeq, letter.ltrId, quiet());
-      /** get_wlda_letters_prc matches 'APPROVED' exactly. */
-      const asStored = (state: WwellWorkflowState): WwellWorkflowState =>
-        /^approved$/i.test(state.wfStatus?.trim() ?? '') ? { ...state, wfStatus: WLDA_SAP_WF_STATUS_APPROVED } : state;
-      return {
-        key: `wlda:${key}`,
-        label: wldaCode(letter.ltrId),
-        processId: WLDA_SAP_PROCESS_ID,
-        wfId,
-        readStored: () => read().pipe(map((fresh): WwellWorkflowState => ({ wfId: fresh.sapWfId, wfStatus: fresh.sapWfStatus }))),
-        // The update replaces the whole row, so it is built on the letter as stored now.
-        save: state =>
-          read().pipe(
-            switchMap(fresh => {
-              const { wfStatus } = asStored(state);
-              const sapWfAprvDt = state.wfId === null ? null : fresh.sapWfAprvDt;
-              return wldaService.updateLetter(
-                letter.prewapSeq,
-                letter.ltrId,
-                { ltrRmks: fresh.ltrRmks, sapWfId: state.wfId, sapWfStatus: wfStatus ?? WLDA_SAP_WF_STATUS_DRAFT, sapWfAprvDt },
-                quiet(),
-              );
-            }),
-          ),
-        show: state => applyRecallState(key, asStored(state)),
-        onSettled: state => {
-          applyRecallState(key, asStored(state));
-          const current = listedLetter(key);
-          // Approved or rejected instead: read the final chain (and the approval date) while it is on screen.
-          if (state.wfId !== null && current && store.selectedKey() === key) loadApproval(current);
-        },
-      };
-    }
-
-    function followRecall(letter: WldaLetter): void {
-      if (letter.sapWfId != null) recalls.follow(recallRecord(letter, letter.sapWfId));
-    }
-
-    /** The recall runs in the background and only this letter is locked, so the user may move on. */
+    /** The recall runs in the background and only this letter is locked, so the user may move on. Every status SAP
+     *  reports meanwhile is shown and saved like any other status read. */
     function requestRecall(letter: WldaLetter, wfId: number): void {
       const key = wldaKey(letter);
       patchState(store, { recallRequestingKeys: [...store.recallRequestingKeys(), key] });
-      recalls.recall(recallRecord(letter, wfId), letter.sapWfStatus ?? WLDA_SAP_WF_STATUS_IN_PROGRESS, () =>
-        patchState(store, { recallRequestingKeys: store.recallRequestingKeys().filter(item => item !== key) }),
-      );
+      recalls
+        .recall(WLDA_SAP_PROCESS_ID, wfId, wldaCode(letter.ltrId))
+        .pipe(
+          concatMap(status => {
+            const current = listedLetter(key);
+            if (!current || current.sapWfId !== wfId) return of(null);
+            const chain = mapSapWorkflowStatusToApprovalChain(status);
+            if (store.selectedKey() === key) patchState(store, { approvalChain: chain });
+            return syncStatus(current, status.header.wf_status_text, chain);
+          }),
+          finalize(() => patchState(store, { recallRequestingKeys: store.recallRequestingKeys().filter(item => item !== key) })),
+        )
+        .subscribe();
     }
 
-    /** True while a letter's recall is being sent or is waiting for SAP: nothing else may change it. */
+    /** True while a letter's recall is running: nothing else may change it. */
     function isRecallLocked(letter: WldaLetter): boolean {
-      const current = listedLetter(wldaKey(letter)) ?? letter;
-      return store.recallRequestingKeys().includes(wldaKey(letter)) || isWwellRecallPending(current.sapWfStatus);
+      return store.recallRequestingKeys().includes(wldaKey(letter));
     }
 
     /** Reads the letter's real approval chain and status from SAP; a never-submitted letter has nothing to ask about. */
@@ -459,7 +444,7 @@ export const WldaStore = signalStore(
         return;
       }
       patchState(store, { approvalLoading: true });
-      sap.getWorkflowStatus(WLDA_SAP_PROCESS_ID, letter.sapWfId).subscribe({
+      sap.getWorkflowStatus(WLDA_SAP_PROCESS_ID, letter.sapWfId).pipe(timeout(WWELL_SAP_STATUS_TIMEOUT_MS)).subscribe({
         next: status => {
           if (store.selectedKey() !== key) return;
           // Reset or resubmitted while this read was in flight: saving it would restore the old workflow.
@@ -469,13 +454,17 @@ export const WldaStore = signalStore(
             return;
           }
           const chain = mapSapWorkflowStatusToApprovalChain(status);
-          patchState(store, { approvalChain: chain, approvalLoading: false });
-          syncStatus(current, status.header.wf_status_text, chain).subscribe();
+          patchState(store, { approvalChain: chain });
+          syncStatus(current, status.header.wf_status_text, chain).subscribe({
+            complete: () => {
+              if (store.selectedKey() === key) patchState(store, { approvalLoading: false });
+            },
+          });
         },
         error: (err: unknown) => {
           if (store.selectedKey() !== key) return;
           patchState(store, { approvalLoading: false });
-          notify.error(sapErrorMessage(err, 'Failed to load the SAP approval workflow status'));
+          notifyReadFailure(err);
         },
       });
     }
@@ -540,7 +529,6 @@ export const WldaStore = signalStore(
         forkJoin({ prewaps: wldaService.getPrewaps(), letters: wldaService.getLetters() }).subscribe({
           next: ({ prewaps, letters }) => {
             patchState(store, { prewaps, letters, loading: false });
-            letters.filter(letter => isWwellRecallPending(letter.sapWfStatus)).forEach(followRecall);
           },
           error: (err: unknown) => patchState(store, { loading: false, loadError: errorMessage(err, 'Failed to load WLDA letters') }),
         });
@@ -684,8 +672,13 @@ export const WldaStore = signalStore(
             finish();
             return;
           }
-          patchState(store, { letters: store.letters().map(item => (wldaKey(item) === wldaKey(result) ? result : item)) });
-          fetchAndSaveStatus(result, WWELL_SAP_PROGRESS.updating, () => {
+          // Shown as submitted only now, so the Submit button keeps its loader until SAP's latest status is saved.
+          readSubmittedStatus(result).subscribe(({ letter: latest, chain }) => {
+            const key = wldaKey(latest);
+            patchState(store, {
+              letters: store.letters().map(item => (wldaKey(item) === key ? latest : item)),
+              ...(store.selectedKey() === key ? { approvalChain: chain } : {}),
+            });
             notify.info(`${wldaCode(letter.ltrId)} submitted for approval.`);
             finish();
           });
@@ -695,11 +688,10 @@ export const WldaStore = signalStore(
       /** The approval card's refresh button: re-reads the chain from SAP. */
       refreshApproval(): void {
         const letter = store.selectedLetter();
-        if (letter && store.sapProgress() === null) fetchAndSaveStatus(letter, WWELL_SAP_PROGRESS.refreshing, () => undefined);
+        if (letter && store.sapProgress() === null) fetchAndSaveStatus(letter, WWELL_SAP_PROGRESS.refreshing);
       },
 
-      /** Recall runs in the background. A pending letter may be recalled again, which rechecks SAP and resends if it
-       *  must. */
+      /** Recall runs in the background. */
       recallLetter(): void {
         const letter = store.selectedLetter();
         if (!letter || letter.sapWfId == null || store.sapProgress() !== null || store.selectedRecallBusy()) return;

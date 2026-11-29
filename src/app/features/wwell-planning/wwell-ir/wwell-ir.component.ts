@@ -1,7 +1,6 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  DestroyRef,
   ElementRef,
   HostListener,
   OnDestroy,
@@ -17,11 +16,11 @@ import { FormBuilder, FormsModule } from '@angular/forms';
 import { ScrollingModule } from '@angular/cdk/scrolling';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Observable, from, of, switchMap, take, tap } from 'rxjs';
 import { ActionConfirmDialogService } from '@shared/components/action-confirm-dialog/action-confirm-dialog.service';
 import { NotificationService } from '@shared/components/notification/notification.service';
-import { ScreenLoaderService } from '@shared/components/screen-loader/screen-loader.service';
 import { ComponentCanDeactivate } from '@guards/unsaved-changes.guard';
 import { ApprovalChainStep } from '@models/wwell-planning/wwell-planning.model';
 import { IntegratedRequirement } from '@models/wwell-planning/integrated-requirement.model';
@@ -53,7 +52,7 @@ import {
   isIrLockedForEdit,
   isSapWorkflowTerminal,
 } from './wwell-ir.config';
-import { isWwellRecallPending } from '../shared/wwell-sap-progress.config';
+import { wwellSapActivity } from '../shared/wwell-sap-progress.config';
 import { relativeUpdatedLabel } from './wwell-ir-relative-date.util';
 
 /** Which surface WwellIrEditorComponent's slot in the detail panel currently shows for the
@@ -80,6 +79,7 @@ const WWELL_IR_ROW_ITEM_SIZE_PX = 96;
     ScrollingModule,
     MatButtonModule,
     MatIconModule,
+    MatProgressSpinnerModule,
     MatTooltipModule,
     WwellIrEditorComponent,
     WwellIrViewComponent,
@@ -96,7 +96,6 @@ export class WwellIrComponent implements OnInit, OnDestroy, ComponentCanDeactiva
   private readonly fb = inject(FormBuilder);
   private readonly notify = inject(NotificationService);
   private readonly confirmDialog = inject(ActionConfirmDialogService);
-  private readonly screenLoader = inject(ScreenLoaderService);
 
   protected readonly isLoading = this.store.irsLoading;
   protected readonly loadError = this.store.irsError;
@@ -224,12 +223,6 @@ export class WwellIrComponent implements OnInit, OnDestroy, ComponentCanDeactiva
   private wasSubmittingForReview = false;
 
   constructor() {
-    effect(() => {
-      const progress = this.store.sapProgress();
-      untracked(() => (progress ? this.screenLoader.show(progress) : this.screenLoader.hide()));
-    });
-    inject(DestroyRef).onDestroy(() => this.screenLoader.hide());
-
     effect(() => {
       const message = this.store.createIrError();
       if (message) this.notify.error(message);
@@ -513,6 +506,10 @@ export class WwellIrComponent implements OnInit, OnDestroy, ComponentCanDeactiva
   }
 
   protected selectIr(irSeq: number): void {
+    if (irSeq === this.selectedIrSeq() && !this.pendingDraftIr()) {
+      this.store.syncIrStatus(irSeq);
+      return;
+    }
     this.guardNavigation(() => this.performSelectIr(irSeq));
   }
 
@@ -520,6 +517,8 @@ export class WwellIrComponent implements OnInit, OnDestroy, ComponentCanDeactiva
    *  persisted for it, so there's nothing to preserve (see guardNavigation()'s own comment for why
    *  a section *with* real edits is asked about before this ever runs). */
   private performSelectIr(irSeq: number): void {
+    // Selecting a different record reads its status through the selection effect.
+    if (irSeq === this.selectedIrSeq()) this.store.syncIrStatus(irSeq);
     this.pendingDraftIr.set(null);
     this.deselected.set(false);
     this.pendingSelection.select(irSeq, this.selectedIrSeq(), resolved => this.selectedIrSeq.set(resolved));
@@ -560,7 +559,7 @@ export class WwellIrComponent implements OnInit, OnDestroy, ComponentCanDeactiva
       this.detailMode.set('edit');
       return;
     }
-    if (this.isRecallLocked(ir)) {
+    if (this.isRecalling(ir)) {
       this.notify.info(`${ir.code} is locked until SAP confirms its recall.`);
       return;
     }
@@ -594,21 +593,15 @@ export class WwellIrComponent implements OnInit, OnDestroy, ComponentCanDeactiva
       });
   }
 
-  private isRecallLocked(ir: IntegratedRequirement): boolean {
-    return isWwellRecallPending(ir.sapWfStatusText) || (ir.irSeq != null && this.store.recallRequestingIds().includes(ir.irSeq));
-  }
-
   protected requestRecall(ir: IntegratedRequirement): void {
-    const isRetry = isWwellRecallPending(ir.sapWfStatusText);
     this.confirmDialog
       .open({
-        title: isRetry ? 'Send this recall again?' : 'Recall this Integrated Requirement?',
-        ...(isRetry ? { subtitle: 'SAP has not confirmed the recall yet. The app checks SAP again and, if needed, resends it.' } : {}),
+        title: 'Recall this Integrated Requirement?',
         rows: [
           { label: 'IR', value: ir.code },
           { label: 'Well', value: ir.requestReference.wellName || 'Untitled Well' },
         ],
-        confirmLabel: isRetry ? 'Send Again' : 'Recall',
+        confirmLabel: 'Recall',
         severity: 'danger',
         hint: 'Only this IR is locked until SAP confirms. You can keep working elsewhere.',
       })
@@ -678,6 +671,19 @@ export class WwellIrComponent implements OnInit, OnDestroy, ComponentCanDeactiva
     if (host) playIfMotionAllowed(buildDetailRevealTimeline(host));
   }
 
+  protected isRecalling(ir: IntegratedRequirement): boolean {
+    return ir.irSeq != null && this.store.recallRequestingIds().includes(ir.irSeq);
+  }
+
+  /** What the approval workflow panel should show as still running for the open record. */
+  protected approvalActivity(ir: IntegratedRequirement): string | null {
+    return wwellSapActivity({
+      progress: this.store.sapProgress(),
+      isRecalling: this.isRecalling(ir),
+      isLoading: this.store.irApprovalTimelineLoading(),
+    });
+  }
+
   protected chainBorderColor(chain: readonly ApprovalChainStep[]): string {
     return chainCompletionColor(chain);
   }
@@ -704,8 +710,12 @@ export class WwellIrComponent implements OnInit, OnDestroy, ComponentCanDeactiva
    *  the route: immediately if nothing is unsaved, after a confirmed Discard, or after a confirmed
    *  Save has settled. `false` means stay (Cancel, or a save that failed). */
   canDeactivate(): Observable<boolean> {
-    // The page cannot be left while an SAP workflow action is running.
-    if (this.store.sapProgress() !== null) return of(false);
+    // Nothing else may be opened while an SAP workflow action is running.
+    const progress = this.store.sapProgress();
+    if (progress !== null) {
+      this.notify.info(`Please wait until this finishes: ${progress}`);
+      return of(false);
+    }
 
     const editor = this.editorRef;
     if (!editor?.hasPendingEdits()) return of(true);

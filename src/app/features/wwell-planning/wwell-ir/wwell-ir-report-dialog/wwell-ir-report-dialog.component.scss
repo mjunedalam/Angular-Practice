@@ -1,0 +1,82 @@
+@use '@angular/material' as mat;
+@use '../../shared/wwell-select-panel-mixin' as wsel;
+@use '../../shared/wwell-design-tokens' as tokens;
+@use '../../shared/wwell-material' as wmat;
+
+// Unencapsulated: every rule stays under `.ird` or `.ird-select-panel`. The surface itself is themed by the global
+// `.ir-upload-panel` class in styles.scss.
+.ird,
+.ird-select-panel {
+  color-scheme: var(--wp-scheme);
+
+  @include mat.theme(
+    (
+      color: (
+        theme-type: color-scheme,
+        primary: mat.$blue-palette,
+        tertiary: mat.$azure-palette,
+      ),
+      typography: (
+        plain-family: tokens.$font-family,
+        brand-family: tokens.$font-family,
+      ),
+      density: -2,
+    )
+  );
+}
+
+.ird-select-panel {
+  @include wsel.panel(tokens.$accent, tokens.$navy);
+}
+
+.ird {
+  width: min(400px, 86vw);
+  color: tokens.$navy;
+  font-family: tokens.$font-family;
+  @include wmat.buttons;
+  @include wmat.form-fields;
+  @include wsel.trigger(tokens.$accent);
+
+  .ird__head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 20px 24px 0;
+
+    mat-icon {
+      color: tokens.$accent;
+    }
+  }
+
+  // Beats the stylesheet-order tie with Material's own dialog title / content rules.
+  .ird__head .ird__title {
+    margin: 0;
+    padding: 0;
+    color: tokens.$navy-deep;
+    font-size: tokens.$text-md;
+    font-weight: 650;
+    line-height: 1.3;
+    letter-spacing: normal;
+  }
+
+  // Material's title spacer, which pushes the text below the icon.
+  .ird__head .ird__title::before {
+    display: none;
+  }
+
+  .ird__body.mat-mdc-dialog-content {
+    padding-top: 16px;
+    color: tokens.$navy;
+    letter-spacing: normal;
+  }
+
+  .ird__field {
+    width: 100%;
+  }
+
+  .ird__hint {
+    margin: 8px 0 0;
+    font-size: 13px;
+    color: tokens.$muted;
+  }
+}

@@ -83,43 +83,42 @@ describe('WldaStore - recall in the background', () => {
     expect(sap.recall).toHaveBeenCalledWith(expect.any(String), 6, 'jdoe');
     expect(store.sapProgress()).toBeNull();
     expect(store.selectedRecallBusy()).toBe(true);
-    expect(row(1)?.sapWfStatus).toBe('Recall Pending');
     store.select(wldaKey(letter(2)));
     expect(store.selectedRecallBusy()).toBe(false);
   });
 
-  it('marks the letter pending, then saves Draft once SAP confirms, keeping the stored remarks', () => {
-    const store = create(letter(1, { sapWfAprvDt: '2026-09-01' }));
+  it('shows and saves SAP\'s "Recalled" and keeps the workflow id, never Draft', () => {
+    const store = create(letter(1));
     store.select(wldaKey(letter(1)));
+    wlda.updateLetter.mockClear();
 
     store.recallLetter();
 
-    expect(store.selectedLetter()?.sapWfStatus).toBe('Recall Pending');
-    expect(store.selectedRecallPending()).toBe(true);
+    expect(wlda.updateLetter).not.toHaveBeenCalled();
+    expect(store.selectedLetter()?.sapWfStatus).toBe('In Process');
+    expect(store.selectedRecallBusy()).toBe(true);
 
-    rows = [{ ...rows[0], ltrRmks: 'newer remarks' }];
     sap.getWorkflowStatus.mockReturnValue(of(sapStatus('Recalled')));
     jest.advanceTimersByTime(WWELL_RECALL_POLL_MS);
 
-    expect(row(1)).toMatchObject({ sapWfId: null, sapWfStatus: 'Draft', sapWfAprvDt: null, ltrRmks: 'newer remarks' });
-    expect(store.selectedLetter()).toMatchObject({ sapWfId: null, sapWfStatus: 'Draft' });
-    expect(store.selectedRecallPending()).toBe(false);
-    expect(notify.info).toHaveBeenCalledWith('WLDA-1 recalled and returned to Draft.');
+    expect(row(1)).toMatchObject({ sapWfId: 6, sapWfStatus: 'Recalled' });
+    expect(store.selectedLetter()).toMatchObject({ sapWfId: 6, sapWfStatus: 'Recalled' });
+    expect(store.selectedRecallBusy()).toBe(false);
+    expect(notify.info).toHaveBeenCalledWith('WLDA-1: SAP status is now "Recalled".');
   });
 
   it('stores an approval that beat the recall as APPROVED', () => {
     const store = create(letter(1));
     store.select(wldaKey(letter(1)));
-    store.recallLetter();
     sap.getWorkflowStatus.mockReturnValue(of(sapStatus('Approved')));
 
-    jest.advanceTimersByTime(WWELL_RECALL_POLL_MS);
+    store.recallLetter();
 
     expect(row(1)).toMatchObject({ sapWfId: 6, sapWfStatus: 'APPROVED' });
     expect(store.selectedLetter()?.sapWfStatus).toBe('APPROVED');
   });
 
-  it('shows SAP\'s reason when the recall is refused, and restores the status', () => {
+  it('shows SAP\'s reason when the recall is refused, and leaves the letter as it was', () => {
     sap.recall.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 422, error: { detail: [{ msg: 'Not at this step' }] } })));
     const store = create(letter(1));
     store.select(wldaKey(letter(1)));
@@ -128,25 +127,24 @@ describe('WldaStore - recall in the background', () => {
 
     expect(notify.error).toHaveBeenCalledWith('Recalling WLDA-1 failed: Not at this step');
     expect(store.selectedRecallBusy()).toBe(false);
-    expect(row(1)?.sapWfStatus).toBe('In Process');
     expect(store.selectedLetter()?.sapWfStatus).toBe('In Process');
   });
 
-  it('never writes SAP\'s open status over a pending letter, and resumes it from the list', () => {
+  it('replaces an old stored "Recall Pending" with SAP\'s status on opening', () => {
+    sap.getWorkflowStatus.mockReturnValue(of(sapStatus('Recalled')));
     const store = create(letter(1, { sapWfStatus: 'Recall Pending' }));
 
     store.select(wldaKey(letter(1)));
-    store.refreshApproval();
-    jest.advanceTimersByTime(WWELL_RECALL_POLL_MS);
 
-    expect(wlda.updateLetter).not.toHaveBeenCalled();
-    expect(sap.recall).not.toHaveBeenCalled();
-    expect(store.selectedLetter()?.sapWfStatus).toBe('Recall Pending');
+    expect(row(1)).toMatchObject({ sapWfId: 6, sapWfStatus: 'Recalled' });
   });
 
-  it('refuses to delete, submit or reopen a pending letter', () => {
-    const store = create(letter(1, { sapWfStatus: 'Recall Pending' }));
+  it('refuses to delete, submit or reopen a letter while its recall is running', () => {
+    sap.recall.mockReturnValue(new Subject());
+    const store = create(letter(1));
     store.select(wldaKey(letter(1)));
+    store.recallLetter();
+    wlda.updateLetter.mockClear();
 
     store.deleteLetter();
     store.submitLetter();
@@ -155,5 +153,78 @@ describe('WldaStore - recall in the background', () => {
     expect(wlda.deleteLetter).not.toHaveBeenCalled();
     expect(wlda.updateLetter).not.toHaveBeenCalled();
     expect(store.sapProgress()).toBeNull();
+  });
+
+  it.each(['Recalled', 'Rejected'])('saves and shows SAP\'s "%s" on opening, and never turns the letter into Draft', text => {
+    sap.getWorkflowStatus.mockReturnValue(of(sapStatus(text)));
+    const store = create(letter(1));
+
+    store.select(wldaKey(letter(1)));
+
+    expect(row(1)).toMatchObject({ sapWfId: 6, sapWfStatus: text });
+    expect(store.selectedLetter()).toMatchObject({ sapWfId: 6, sapWfStatus: text });
+  });
+
+  it('writes the latest status to the database on every refresh', () => {
+    const store = create(letter(1));
+    store.select(wldaKey(letter(1)));
+    wlda.updateLetter.mockClear();
+
+    store.refreshApproval();
+
+    expect(wlda.updateLetter).toHaveBeenCalledWith(5, 1, expect.objectContaining({ sapWfId: 6, sapWfStatus: 'In Process' }));
+  });
+
+  it('keeps the loader on until the status is saved', () => {
+    const write = new Subject<unknown>();
+    sap.getWorkflowStatus.mockReturnValue(of(sapStatus('Rejected')));
+    const store = create(letter(1));
+    wlda.updateLetter.mockReturnValue(write);
+
+    store.select(wldaKey(letter(1)));
+    expect(store.approvalLoading()).toBe(true);
+
+    write.next({});
+    write.complete();
+    expect(store.approvalLoading()).toBe(false);
+  });
+
+  it('keeps the saved status when SAP answers with no status text', () => {
+    sap.getWorkflowStatus.mockReturnValue(of(sapStatus('')));
+    const store = create(letter(1));
+
+    store.select(wldaKey(letter(1)));
+
+    expect(wlda.updateLetter).not.toHaveBeenCalled();
+    expect(store.selectedLetter()?.sapWfStatus).toBe('In Process');
+  });
+
+  it.each(['Recalled', 'Rejected', 'APPROVED', 'Cancelled'])('saves Draft and removes the workflow id when a "%s" letter is reopened', text => {
+    sap.getWorkflowStatus.mockReturnValue(of(sapStatus(text)));
+    const store = create(letter(1, { sapWfStatus: text, sapWfAprvDt: '2026-09-01' }));
+    store.select(wldaKey(letter(1)));
+
+    store.reopenLetter();
+
+    expect(row(1)).toMatchObject({ sapWfId: null, sapWfStatus: 'Draft', sapWfAprvDt: null });
+    expect(store.selectedLetter()).toMatchObject({ sapWfId: null, sapWfStatus: 'Draft' });
+    expect(store.mode()).toBe('edit');
+  });
+
+  it('does not let a status read still in flight write the old workflow back on reopen', () => {
+    const read = new Subject<ReturnType<typeof sapStatus>>();
+    sap.getWorkflowStatus.mockReturnValue(read);
+    const store = create(letter(1, { sapWfStatus: 'Rejected' }));
+    store.select(wldaKey(letter(1)));
+    const reopen = new Subject<unknown>();
+    wlda.updateLetter.mockReturnValue(reopen);
+    store.reopenLetter();
+
+    read.next(sapStatus('Cancelled'));
+    reopen.next({});
+    reopen.complete();
+
+    expect(wlda.updateLetter).toHaveBeenCalledTimes(1);
+    expect(store.selectedLetter()).toMatchObject({ sapWfId: null, sapWfStatus: 'Draft' });
   });
 });

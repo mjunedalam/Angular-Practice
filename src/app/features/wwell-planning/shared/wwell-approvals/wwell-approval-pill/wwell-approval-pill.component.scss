@@ -10,6 +10,12 @@
 $muted: tokens.$muted;
 $accent: tokens.$accent;
 
+.approval-pill-spinner {
+  flex: none;
+  --mat-progress-spinner-active-indicator-color: currentColor;
+  --mdc-circular-progress-active-indicator-color: currentColor;
+}
+
 .approval-spin {
   animation: approval-spin 0.8s linear infinite;
 }

@@ -9,7 +9,8 @@
   aria-haspopup="true"
   [attr.aria-expanded]="popoverOpen()"
   aria-label="Status and approval workflow"
-  matTooltip="Status and approval workflow"
+  [attr.aria-busy]="isBusy()"
+  [matTooltip]="activity() ?? 'Status and approval workflow'"
   matTooltipClass="ir-attachment-tooltip"
   (click)="toggle()"
 >
@@ -18,6 +19,9 @@
     <span class="approval-pill-status">{{ meta.label }}</span>
     <span class="approval-pill-divider" aria-hidden="true"></span>
   }
+  @if (isBusy()) {
+    <mat-spinner class="approval-pill-spinner" diameter="18" aria-label="SAP workflow in progress" />
+  } @else {
   <svg class="approval-pill-ring" viewBox="0 0 40 40" aria-hidden="true">
     <circle class="approval-pill-ring-track" cx="20" cy="20" r="17" pathLength="100" />
     <circle
@@ -30,6 +34,7 @@
       [style.stroke]="chain().length ? chainColor() : null"
     />
   </svg>
+  }
   <span class="approval-pill-count">
     @if (sapWfId() === null) {
       <mat-icon>hourglass_empty</mat-icon>
@@ -51,7 +56,7 @@
     [disabled]="loading()"
     (click)="refresh.emit()"
   >
-    <mat-icon [class.approval-spin]="loading()">refresh</mat-icon>
+    <mat-icon [class.approval-spin]="isBusy()">refresh</mat-icon>
   </button>
 }
 
@@ -66,6 +71,6 @@
   (detach)="popoverOpen.set(false)"
 >
   <div class="approval-popover" animate.enter="approval-popover--enter" [class.approval-popover--closing]="popoverClosing()">
-    <app-wwell-approval-workflow-card [ir]="approval()" [loading]="loading()" (refresh)="refresh.emit()" />
+    <app-wwell-approval-workflow-card [ir]="approval()" [loading]="loading()" [activity]="activity()" (refresh)="refresh.emit()" />
   </div>
 </ng-template>

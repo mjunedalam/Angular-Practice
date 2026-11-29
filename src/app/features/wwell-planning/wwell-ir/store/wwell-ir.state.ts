@@ -27,7 +27,7 @@ export interface WwellIrStoreState {
   readonly gwdOpsMembersLoading: boolean;
   readonly creatingIr: boolean;
   readonly updatingIrStatus: boolean;
-  /** IRs whose recall request is out. Pending ones are known from their status instead. */
+  /** IRs whose recall is running (sent, and SAP has not closed the workflow yet). */
   readonly recallRequestingIds: readonly number[];
   /** The current step of a running SAP workflow action; the page is blocked while it is set. */
   readonly sapProgress: string | null;

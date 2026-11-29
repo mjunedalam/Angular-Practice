@@ -1,8 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { IntegratedRequirement } from '@models/wwell-planning/integrated-requirement.model';
 import { approvalRingPercent, chainCompletionColor, countApprovedSteps } from '../wwell-approvals.config';
+import { WWELL_SAP_ACTIVITY, WWELL_SAP_ACTIVITY_HINT } from '../../wwell-sap-progress.config';
 import { WwellApprovalTimelineComponent } from '../wwell-approval-timeline/wwell-approval-timeline.component';
 
 /**
@@ -17,7 +19,7 @@ import { WwellApprovalTimelineComponent } from '../wwell-approval-timeline/wwell
 @Component({
   selector: 'app-wwell-approval-workflow-card',
   standalone: true,
-  imports: [MatButtonModule, MatIconModule, WwellApprovalTimelineComponent],
+  imports: [MatButtonModule, MatIconModule, MatProgressBarModule, WwellApprovalTimelineComponent],
   templateUrl: './wwell-approval-workflow-card.component.html',
   styleUrl: './wwell-approval-workflow-card.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -25,6 +27,8 @@ import { WwellApprovalTimelineComponent } from '../wwell-approval-timeline/wwell
 export class WwellApprovalWorkflowCardComponent {
   readonly ir = input.required<Pick<IntegratedRequirement, 'chain' | 'sapWfId'>>();
   readonly loading = input(false);
+  /** What is still running for this record (see wwellSapActivity); `loading` alone means the status is being read. */
+  readonly activity = input<string | null>(null);
 
   /** The caller owns the actual refresh call (it already has the store injected) — this component
    *  only renders the button and reports the click. */
@@ -33,6 +37,8 @@ export class WwellApprovalWorkflowCardComponent {
   protected readonly approvedCount = computed(() => countApprovedSteps(this.ir().chain));
   protected readonly ringPercent = computed(() => approvalRingPercent(this.ir().chain));
   protected readonly chainColor = computed(() => chainCompletionColor(this.ir().chain));
+  protected readonly activityText = computed(() => this.activity() ?? (this.loading() ? WWELL_SAP_ACTIVITY.reading : null));
+  protected readonly activityHint = WWELL_SAP_ACTIVITY_HINT;
 
   protected onRefresh(): void {
     this.refresh.emit();

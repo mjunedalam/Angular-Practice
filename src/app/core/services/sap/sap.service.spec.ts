@@ -140,6 +140,26 @@ describe('SapService', () => {
     expect(result).toEqual(response);
   });
 
+  const statusTextFor = (sapText: string): string | undefined => {
+    let text: string | undefined;
+    service.getWorkflowStatus('1406', 11033).subscribe(res => (text = res.header.wf_status_text));
+    httpMock
+      .expectOne(r => r.url === 'https://sap.example.test/display')
+      .flush({ header: { wf_status_text: sapText }, remarks: [], reject_remarks: [], approval_chain: [] });
+    return text;
+  };
+
+  it.each(['Initiation Stage', 'Initiation', 'INITIATED'])('reports SAP\'s start-up status "%s" as In Progress', sapText => {
+    expect(statusTextFor(sapText)).toBe('In Progress');
+  });
+
+  it.each(['In Process', 'In Progress', 'Approved', 'Rejected', 'Recalled', 'Returned to Initiator', 'Cancelled by Initiator', 'Rejected at Initiation'])(
+    'keeps SAP\'s "%s" status as sent',
+    sapText => {
+      expect(statusTextFor(sapText)).toBe(sapText);
+    },
+  );
+
   /** Same third-party-origin reasoning as the /trigger opt-outs above, applied to the GET call. */
   it('opts the SAP display call out of this app\'s auth token, auto-logout and global error toast', () => {
     // Act

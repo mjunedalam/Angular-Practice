@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, input, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatDialog } from '@angular/material/dialog';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { of, throwError } from 'rxjs';
 import { IntegratedRequirement } from '@models/wwell-planning/integrated-requirement.model';
@@ -11,12 +12,14 @@ import { EmailStore } from '@store/email/email.store';
 import { NotificationService } from '@shared/components/notification/notification.service';
 import { WwellIrService } from '../wwell-ir.service';
 import { WwellIrStore } from '../store/wwell-ir.store';
+import { WWELL_SAP_PROGRESS } from '../../shared/wwell-sap-progress.config';
 import { WwellIrViewComponent, WwellIrViewTab } from './wwell-ir-view.component';
 import { WwellIrViewDetailsComponent } from './wwell-ir-view-details/wwell-ir-view-details.component';
 import { WwellIrViewLetterComponent } from './wwell-ir-view-letter/wwell-ir-view-letter.component';
 import { WwellIrViewWellDesignComponent } from './wwell-ir-view-well-design/wwell-ir-view-well-design.component';
 
 const recallRequestingIdsSignal = signal<readonly number[]>([]);
+const sapProgressSignal = signal<string | null>(null);
 
 const emailStoreStub = {
   isSending: signal(false),
@@ -30,7 +33,7 @@ const emailProviders = [
   { provide: EmailStore, useValue: emailStoreStub },
   { provide: EmailService, useValue: { buildIrApprovedEmailRequest: jest.fn() } },
   { provide: AuthStore, useValue: { userEmail: signal('user@aramco.com') } },
-  { provide: WwellIrStore, useValue: { recallRequestingIds: recallRequestingIdsSignal, syncApprovalStatus: jest.fn(async (ir: IntegratedRequirement) => ir) } },
+  { provide: WwellIrStore, useValue: { sapProgress: sapProgressSignal, recallRequestingIds: recallRequestingIdsSignal, syncApprovalStatus: jest.fn(async (ir: IntegratedRequirement) => ir) } },
 ];
 
 /** The header's `sectionProgress` walks every rail section through wwellIrTimelineStepStatus, so
@@ -75,6 +78,9 @@ function buildIr(overrides: Partial<IntegratedRequirement> = {}): IntegratedRequ
     ...overrides,
   } as unknown as IntegratedRequirement;
 }
+
+/** The download asks who the report is for; these tests choose Aramco. */
+const aramcoReportDialog = { provide: MatDialog, useValue: { open: () => ({ afterClosed: () => of('aramco') }) } };
 
 // The three tab bodies are stubbed out: one renders a D3 wellbore diagram and another rasterises
 // an SVG, neither of which this spec is about — it only cares which tab the bar has selected.
@@ -217,6 +223,7 @@ describe('WwellIrViewComponent — download PDF error message', () => {
       providers: [
         { provide: WwellIrService, useValue: { downloadLetterPdf } },
         { provide: NotificationService, useValue: { error: notifyError, show: jest.fn(), notifications: jest.fn(() => []) } },
+        aramcoReportDialog,
         ...emailProviders,
         { provide: S3Service, useValue: { download: jest.fn() } },
       ],
@@ -315,6 +322,7 @@ describe('WwellIrViewComponent — letter attachment merge', () => {
       providers: [
         { provide: WwellIrService, useValue: { downloadLetterPdf } },
         { provide: NotificationService, useValue: { error: jest.fn(), show: jest.fn(), notifications: jest.fn(() => []) } },
+        aramcoReportDialog,
         ...emailProviders,
         { provide: S3Service, useValue: { download: s3Download } },
       ],
@@ -488,6 +496,7 @@ describe('WwellIrViewComponent — recall in the background', () => {
   };
 
   beforeEach(async () => {
+    sapProgressSignal.set(null);
     recallRequestingIdsSignal.set([]);
     TestBed.configureTestingModule({
       imports: [HostComponent, NoopAnimationsModule],
@@ -513,7 +522,8 @@ describe('WwellIrViewComponent — recall in the background', () => {
     recallRequestingIdsSignal.set([9001]);
     render({});
 
-    expect(headerButton('Recalling…')?.disabled).toBe(true);
+    expect(headerButton('Recall')?.disabled).toBe(true);
+    expect(headerButton('Recall')?.querySelector('mat-spinner')).toBeTruthy();
     expect(headerButton('Edit')?.disabled).toBe(true);
   });
 
@@ -525,11 +535,40 @@ describe('WwellIrViewComponent — recall in the background', () => {
     expect(headerButton('Edit')?.disabled).toBe(false);
   });
 
-  it('explains a pending recall, keeps Edit locked and offers to send it again', () => {
-    render({ sapWfStatusText: 'Recall Pending' });
+  it('shows the Recall button alone, with its loader and the waiting note, while a recall runs', () => {
+    recallRequestingIdsSignal.set([9001]);
+    render({});
 
-    expect(headerButton('Retry recall')?.disabled).toBe(false);
-    expect(headerButton('Edit')?.disabled).toBe(true);
+    const actions = fixture.nativeElement.querySelector('.irv__header-actions') as HTMLElement;
+    expect(actions.querySelector('.irv__badge')).toBeNull();
+    expect(headerButton('Recall')?.textContent?.trim()).toBe('Recall');
+    expect(headerButton('Recall')?.querySelector('mat-spinner')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('.irv__recall-note')?.textContent).toContain('Waiting for SAP to confirm the recall');
+  });
+
+  it('shows SAP\'s "Recalled" with Edit available and nothing left to recall', () => {
+    render({ sapWfStatusText: 'Recalled' });
+
+    expect(fixture.nativeElement.querySelector('.irv__badge')?.textContent).toContain('Recalled');
+    expect(headerButton('Recall')).toBeUndefined();
+    expect(headerButton('Edit')?.disabled).toBe(false);
+  });
+
+  it('shows the loader on Edit while the IR is being reopened', () => {
+    sapProgressSignal.set(WWELL_SAP_PROGRESS.reopening);
+    render({});
+
+    expect(headerButton('Reopening…')?.querySelector('mat-spinner')).toBeTruthy();
+    expect(headerButton('Reopening…')?.disabled).toBe(true);
+    expect(headerButton('Recall')?.disabled).toBe(true);
+  });
+
+  it('allows no second action while a status refresh is running', () => {
+    sapProgressSignal.set(WWELL_SAP_PROGRESS.refreshing);
+    render({});
+
+    expect(headerButton('Edit')?.disabled).toBe(true);
+    expect(headerButton('Edit')?.querySelector('mat-spinner')).toBeNull();
+    expect(headerButton('Recall')?.disabled).toBe(true);
   });
 });

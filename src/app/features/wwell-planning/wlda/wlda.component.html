@@ -40,7 +40,11 @@
               <span class="wlda__row-top">
                 <span class="wlda__row-code">{{ code(letter) }}</span>
                 <span class="wlda__badge" [style.color]="status(letter).color">
-                  <span class="wlda__dot" [style.background]="status(letter).dot"></span>
+                  @if (isRecalling(letter)) {
+                    <mat-spinner class="wlda__badge-spinner" diameter="12" [strokeWidth]="2" aria-label="Recall in progress" />
+                  } @else {
+                    <span class="wlda__dot" [style.background]="status(letter).dot"></span>
+                  }
                   {{ status(letter).label }}
                 </span>
               </span>
@@ -77,11 +81,13 @@
             <p class="wlda__eyebrow">{{ store.mode() === 'create' ? 'New letter' : letterView.code }}</p>
             <h2 class="wlda__headline-title">{{ headline() }}</h2>
           </div>
-          @let badge = store.selectedRecallPending() ? recallPendingMeta : statusMeta[letterView.status];
-          <span class="wlda__badge wlda__badge--pill" [style.background]="badge.bg" [style.color]="badge.color">
-            <span class="wlda__dot" [style.background]="badge.dot"></span>
-            {{ badge.label }}
-          </span>
+          @let badge = selectedBadge() ?? statusMeta[letterView.status];
+          @if (!store.selectedRecallBusy()) {
+            <span class="wlda__badge wlda__badge--pill" [style.background]="badge.bg" [style.color]="badge.color">
+              <span class="wlda__dot" [style.background]="badge.dot"></span>
+              {{ badge.label }}
+            </span>
+          }
         </div>
 
         @if (store.mode() === 'view' || store.mode() === 'edit') {
@@ -89,8 +95,12 @@
             <button type="button" class="wlda__mode-btn" [class.wlda__mode-btn--on]="store.mode() === 'view'" [attr.aria-pressed]="store.mode() === 'view'" (click)="store.mode() === 'view' ? null : showView()">
               <mat-icon>visibility</mat-icon>View
             </button>
-            <button type="button" class="wlda__mode-btn" [class.wlda__mode-btn--on]="store.mode() === 'edit'" [attr.aria-pressed]="store.mode() === 'edit'" [disabled]="store.selectedRecallBusy() || store.selectedRecallPending()" (click)="store.mode() === 'edit' ? null : showEdit()">
-              <mat-icon>edit</mat-icon>Edit
+            <button type="button" class="wlda__mode-btn" [class.wlda__mode-btn--on]="store.mode() === 'edit'" [attr.aria-pressed]="store.mode() === 'edit'" [disabled]="store.selectedRecallBusy() || isSapBusy()" [attr.aria-busy]="isReopening()" (click)="store.mode() === 'edit' ? null : showEdit()">
+              @if (isReopening()) {
+                <mat-spinner diameter="14" />
+              } @else {
+                <mat-icon>edit</mat-icon>
+              }Edit
             </button>
           </div>
         }
@@ -126,14 +136,14 @@
               aria-label="Delete WLDA"
               matTooltip="Delete"
               matTooltipClass="ir-attachment-tooltip"
-              [disabled]="store.deleting() || store.saving() || store.selectedRecallBusy() || store.selectedRecallPending()"
+              [disabled]="store.deleting() || store.saving() || store.selectedRecallBusy() || isSapBusy()"
               (click)="confirmDelete()"
             >
               <mat-icon>delete</mat-icon>
             </button>
           }
           @if (store.mode() === 'edit') {
-            <button type="button" class="wlda__ghost" [disabled]="!canSave() || !store.isDirty()" [attr.title]="store.draftErrors()[0] || null" (click)="save()">
+            <button type="button" class="wlda__ghost" [disabled]="!canSave() || !store.isDirty() || isSapBusy()" [attr.title]="store.draftErrors()[0] || null" (click)="save()">
               <mat-icon aria-hidden="true">save</mat-icon>
               {{ store.saving() ? 'Saving…' : 'Save changes' }}
             </button>
@@ -145,30 +155,38 @@
             </button>
           }
           @if (canRecall()) {
-            <button type="button" class="wlda__ghost" [disabled]="store.selectedRecallBusy()" [attr.aria-busy]="store.selectedRecallBusy()" (click)="recall()">
-              <mat-icon aria-hidden="true">undo</mat-icon>
-              {{ store.selectedRecallBusy() ? 'Recalling…' : store.selectedRecallPending() ? 'Retry recall' : 'Recall' }}
+            <button type="button" class="wlda__ghost" [disabled]="store.selectedRecallBusy() || isSapBusy()" [attr.aria-busy]="store.selectedRecallBusy()" (click)="recall()">
+              @if (store.selectedRecallBusy()) {
+                <mat-spinner diameter="16" />
+              } @else {
+                <mat-icon aria-hidden="true">undo</mat-icon>
+              }
+              Recall
             </button>
           }
           @if (store.mode() === 'edit' || store.mode() === 'view') {
-            @if (canSubmit()) {
-              <button type="button" class="wlda__save" [attr.title]="'Send this letter to the SAP approval workflow'" (click)="submit()">
-                <mat-icon aria-hidden="true">send</mat-icon>
-                Submit for Approval
+            @if (canSubmit() || isSubmitting()) {
+              <button type="button" class="wlda__save" [attr.title]="'Send this letter to the SAP approval workflow'" [disabled]="isSapBusy()" [attr.aria-busy]="isSubmitting()" (click)="submit()">
+                @if (isSubmitting()) {
+                  <mat-spinner diameter="16" />
+                } @else {
+                  <mat-icon aria-hidden="true">send</mat-icon>
+                }
+                {{ isSubmitting() ? 'Submitting…' : 'Submit for Approval' }}
               </button>
             }
           }
         </div>
       </header>
 
-      @if (store.selectedRecallPending()) {
+      @if (store.selectedRecallBusy()) {
         <p class="wlda__recall-note" role="status">
           <mat-icon aria-hidden="true">hourglass_top</mat-icon>
           Waiting for SAP to confirm the recall. This letter is locked until then; you can keep working elsewhere.
         </p>
       }
 
-      <div class="wlda__panes" [class.wlda__panes--single]="!store.draft()">
+      <div class="wlda__panes" [class.wlda__panes--single]="!store.draft()" [attr.inert]="isSubmitting() ? '' : null">
         @if (store.draft(); as draft) {
           <div class="wlda__pane wlda__pane--form">
             <app-wlda-form
@@ -224,7 +242,7 @@
         </div>
         @if (!store.draft()) {
           <aside class="wlda__approval">
-            <app-wwell-approval-workflow-card [ir]="approval()" [loading]="store.approvalLoading()" (refresh)="refreshApproval()" />
+            <app-wwell-approval-workflow-card [ir]="approval()" [loading]="store.approvalLoading()" [activity]="approvalActivity()" (refresh)="refreshApproval()" />
           </aside>
         }
       </div>

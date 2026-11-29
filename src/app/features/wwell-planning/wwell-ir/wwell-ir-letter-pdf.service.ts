@@ -3,7 +3,7 @@ import { firstValueFrom } from 'rxjs';
 import { IntegratedRequirement } from '@models/wwell-planning/integrated-requirement.model';
 import { IrAttachment } from '@models/wwell-planning/ir-attachment.model';
 import { S3Service } from '@services/s3/s3.service';
-import { WWELL_IR_ATTACHMENT_SLOTS, irAttachmentsFor } from './wwell-ir-attachments.config';
+import { WwellIrReportAudience, irReportAttachments } from './wwell-ir-attachments.config';
 import { appendAttachmentsToLetter, IrLetterAttachmentFile } from './wwell-ir-letter-attachments.util';
 import { hasWellboreDiagramDataForIntegratedRequirement } from './wwell-ir-form/wwell-ir-wellbore-diagram.mapper';
 import { resolveLetterStampStatus, resolveLetterWorkflow } from './wwell-ir.config';
@@ -82,15 +82,15 @@ export class WwellIrLetterPdfService {
     return this.mergeAttachments(letter, ir);
   }
 
-  /** Merges the IR's stored attachments onto the rendered letter entirely client-side. Each
+  /** Merges the stored attachments of the `audience`'s report onto the rendered letter entirely client-side. Each
    *  attachment is fetched independently so one unreadable file is dropped without losing the
    *  others, and any failure of the merge itself falls back to the unmerged letter — a broken
    *  appendix should never turn a working letter into a failed one. */
-  async mergeAttachments(letterBlob: Blob, ir: IntegratedRequirement): Promise<Blob> {
-    if (ir.attachments.length === 0) return letterBlob;
+  async mergeAttachments(letterBlob: Blob, ir: IntegratedRequirement, audience: WwellIrReportAudience = 'aramco'): Promise<Blob> {
+    const ordered: readonly IrAttachment[] = irReportAttachments(ir.attachments, audience);
+    if (ordered.length === 0) return letterBlob;
 
     try {
-      const ordered: IrAttachment[] = WWELL_IR_ATTACHMENT_SLOTS.flatMap(config => irAttachmentsFor(ir.attachments, config.slot));
       const fetched = await Promise.all(ordered.map(attachment => this.fetchAttachmentFile(attachment)));
       const files = fetched.filter((file): file is IrLetterAttachmentFile => file !== null);
       const merged = await appendAttachmentsToLetter(await blobToArrayBuffer(letterBlob), files);

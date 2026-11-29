@@ -89,12 +89,13 @@
         [approval]="ir()"
         [status]="hasKnownStatus(ir()) ? badgeMeta(ir()) : null"
         [loading]="store.irApprovalTimelineLoading()"
+        [activity]="approvalActivity()"
         (refresh)="refreshApprovalStatus()"
       />
     </div>
   </header>
 
-  <div class="ire__body" #body [class.ire__body--timeline]="viewMode() === 'timeline'">
+  <div class="ire__body" #body [class.ire__body--timeline]="viewMode() === 'timeline'" [attr.inert]="isSubmittingForReview() ? '' : null">
     @if (viewMode() === 'sections') {
       <nav class="ire__rail" aria-label="IR sections" appWwellCollapseAnimate>
         <p class="ire__rail-title">IR Sections</p>
@@ -1098,7 +1099,7 @@
         } @else {
           <mat-icon>send</mat-icon>
         }
-        Submit for Review
+        {{ isSubmittingForReview() ? 'Submitting…' : 'Submit for Review' }}
       </button>
     }
   </footer>

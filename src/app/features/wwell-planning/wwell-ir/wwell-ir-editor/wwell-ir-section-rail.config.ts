@@ -83,8 +83,7 @@ export const WWELL_IR_SECTION_RAIL: readonly WwellIrRailGroup[] = [
     icon: 'attach_file',
     // Each slot is a real file stored server-side under its own slot directory (agwa-planning's
     // IrAttachmentStorageService), so which document is which now survives a save — which is what
-    // finally makes these two distinct rail entries rather than one merged list. Both are appended
-    // to the letter PDF as trailing pages, in this order.
+    // finally makes these distinct rail entries rather than one merged list.
     children: [
       { key: 'locationMap', number: '7.1', label: 'Location Map', stepKey: 'attachments', sectionKey: 'locationMap' },
       {
@@ -100,6 +99,13 @@ export const WWELL_IR_SECTION_RAIL: readonly WwellIrRailGroup[] = [
         label: 'WLDA',
         stepKey: 'attachments',
         sectionKey: 'wlda',
+      },
+      {
+        key: 'locationMapMinistry',
+        number: '7.4',
+        label: 'Location Map for Ministry',
+        stepKey: 'attachments',
+        sectionKey: 'locationMapMinistry',
       },
     ],
   },

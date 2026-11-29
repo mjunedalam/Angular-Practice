@@ -117,6 +117,50 @@ $accent: tokens.$accent;
   }
 }
 
+.approval-card__activity {
+  flex: none;
+  margin: 0 0 0.75rem;
+  padding: 0.55rem 0.65rem 0.6rem;
+  border: 1px solid var(--wp-accent-line);
+  border-radius: tokens.$radius-btn;
+  background: var(--wp-accent-soft);
+
+  mat-progress-bar {
+    --mat-progress-bar-active-indicator-color: var(--wp-accent);
+    --mdc-linear-progress-active-indicator-color: var(--wp-accent);
+    --mat-progress-bar-track-color: var(--wp-accent-line);
+    --mdc-linear-progress-track-color: var(--wp-accent-line);
+    border-radius: 999px;
+  }
+
+  p {
+    margin: 0;
+  }
+}
+
+.approval-card__activity-text {
+  padding-top: 0.45rem;
+  font-size: tokens.$text-xs;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--wp-ink);
+}
+
+.approval-card__activity-hint {
+  font-size: tokens.$text-2xs;
+  color: $muted;
+}
+
+.approval-card__spin {
+  animation: approval-card-spin 0.8s linear infinite;
+}
+
+@keyframes approval-card-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .approval-card__empty {
   margin: 0.4rem 0 0;
   font-size: tokens.$text-xs;

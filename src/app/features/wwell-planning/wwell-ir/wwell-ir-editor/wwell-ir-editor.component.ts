@@ -92,6 +92,7 @@ import {
   isSapWorkflowResubmittable,
   wwellIrHasRequiredSubmitFields,
 } from '../wwell-ir.config';
+import { WWELL_SAP_PROGRESS, wwellSapActivity } from '../../shared/wwell-sap-progress.config';
 import {
   buildGeologistContactRows,
   buildHydrogeologyRows,
@@ -269,6 +270,16 @@ export class WwellIrEditorComponent implements AfterViewInit {
     if (!this.hasSavedIrSeq() || !wwellIrHasRequiredSubmitFields(ir) || !hasAllRequiredAttachments(ir.attachments)) return false;
     return (WWELL_IR_SUBMITTABLE_STATUSES.includes(ir.status) && ir.sapWfId == null) || isSapWorkflowResubmittable(ir.sapWfStatusText);
   });
+  /** What the approval pill shows as still running. The editor only ever holds an unlocked record, so the long wait
+   *  here is its own submit or a status read. */
+  protected approvalActivity(): string | null {
+    return wwellSapActivity({
+      progress: this.isSubmittingForReview() ? WWELL_SAP_PROGRESS.submitting : null,
+      isRecalling: false,
+      isLoading: this.store.irApprovalTimelineLoading(),
+    });
+  }
+
   protected refreshApprovalStatus(): void {
     const ir = this.ir();
     if (ir.irSeq == null || ir.sapWfId == null) return;

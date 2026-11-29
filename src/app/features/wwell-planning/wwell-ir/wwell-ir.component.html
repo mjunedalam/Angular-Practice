@@ -125,7 +125,12 @@
             <div class="wwell-ir__row-top">
               <span class="wwell-ir__row-code">{{ ir.code }}</span>
               @if (hasKnownStatus(ir)) {
-                <span class="wwell-ir__badge" [style.--badge-dot]="statusAccent(ir)">{{ badgeMeta(ir).label }}</span>
+                <span class="wwell-ir__badge" [class.wwell-ir__badge--busy]="isRecalling(ir)" [style.--badge-dot]="statusAccent(ir)">
+                  @if (isRecalling(ir)) {
+                    <mat-spinner class="wwell-ir__badge-spinner" diameter="12" [strokeWidth]="2" aria-label="Recall in progress" />
+                  }
+                  {{ badgeMeta(ir).label }}
+                </span>
               }
             </div>
             @if (ir.requestReference.wellName) {
@@ -195,6 +200,7 @@
               <app-wwell-approval-workflow-card
                 [ir]="ir"
                 [loading]="store.irApprovalTimelineLoading()"
+                [activity]="approvalActivity(ir)"
                 (refresh)="refreshApprovalStatus(ir)"
               />
             </aside>

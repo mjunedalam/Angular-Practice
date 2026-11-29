@@ -2034,3 +2034,65 @@ on the final architecture — each step driven by a specific user correction, no
 - Seen, not changed: theme toggle logs NG0101 (`wwell-theme.service.ts` calls `appRef.tick()`).
 
 - Fixed the theme-toggle NG0101: the view-transition callback runs outside Angular, so its `appRef.tick()` re-entered through an effect's zone exit. Now wrapped in `zone.run` (`wwell-theme.service.ts`), with a test that reproduced it. Verified live on Home, IR, WLDA and legacy layout.
+
+## 2026-11-29 — No "initiation stage" status after Submit
+
+- After Submit, SAP's start-up text (initiation stage) was shown and saved as sent. `SapService.getWorkflowStatus` now reports it as `In Progress` (IR and WLDA). Other SAP text, including closed statuses and "…Initiator", is unchanged.
+- Tests: SAP service 17/17; Angular 683/684 (old sidebar nav-order test); lint, types, build pass. Live: IR-9083 submit with the SAP reply rewritten to "Initiation Stage" showed and saved `In Progress`; record restored to Draft. Real SAP wording not seen here.
+
+## 2026-11-29 — "In Progress IR moves to Draft on click" (diagnosis, no code change)
+
+- Opening an IR reads SAP; if the reply matches "recall" (not "recall pending"), `applySapStatus` saves wfId null + `Draft` with no message (same in `wlda.store.ts` `syncStatus`).
+- Live, 8 s SAP delay, IR-9123: `Recalled` and `Recall Initiated` moved it to Draft; `In Process` and HTTP 500 did not. Blank reply: app tries to save `""`, DB unchanged, screen shows `In Progress`.
+- With the unmodified local mock, 9123 and 9085 stayed `In Process`. Records restored. WLDA not run live. Fix awaits the user's choice.
+
+## 2026-11-29 — Simple SAP status flow (IR and WLDA)
+
+- Submit, refresh and opening/clicking a record: read SAP's latest status, save it, show it. Opening no longer turns a "Recalled" record into Draft. Refresh always writes. A blank SAP status changes nothing.
+- A submitted record switches to the submitted view only after the latest status is saved, so the Submit button keeps its loader.
+- Full-screen loader removed (`shared/components/screen-loader` deleted). Loaders are on Submit, Refresh, Edit (reopen), Recall. Opening another record during submit/refresh/reopen shows "Please wait".
+- WLDA badge names a closed workflow with SAP's word ("Recalled") instead of "Rejected".
+- Tests: Angular 703/704 (old sidebar nav-order test), lint, types, build pass. Live IR + WLDA with SAP replies delayed/rewritten in the browser: submit, click after outside change, refresh after stale DB, re-click, app recall → Draft. Records restored. Real SAP not tested.
+
+## 2026-11-29 — Edit on a closed IR/WLDA → Draft, workflow id removed
+
+- Already worked via Edit → confirm. Fixed a gap: a SAP status read still in flight could write the old status and workflow id back during the reset; replies for the record being reopened are now ignored (IR and WLDA).
+- Tests: Angular 713/714 (old sidebar test), lint, types, build pass. Live: IR and WLDA with Recalled / Rejected / Approved → `Draft`, id null; IR also persisted after reload; Edit pressed during an 8 s SAP read stayed Draft. Records restored.
+
+## 2026-11-29 — Loader in the SAP approval workflow while status changes are delayed
+
+- The approval workflow panel (IR and WLDA) now shows a progress bar, the current step and "This can take a minute or more." while submitting, reading status, returning to Draft, sending a recall, or waiting for SAP to confirm one.
+- The panel's refresh button spins for the same period. It is disabled while a request is running, and stays usable while a recall waits for SAP.
+- IR editor: the status pill shows a spinner during submit and status reads.
+- "Retry recall" keeps spinning while the recall is pending.
+- Logic is in `wwellSapActivity()` (wwell-sap-progress.config.ts).
+- Checks: 728/729 Jest tests (the one failure is the existing LeftSidenavComponent nav-order test), lint, tsc and build pass. Checked live against the local SAP mock with delayed replies; real SAP not tested.
+- Follow-up: while a recall runs, the IR and WLDA headers show only a "Recall" button with a circular spinner (the "Recall Pending" header label and "Retry recall"/"Recalling…" wording are gone). Pressing it while pending still sends the recall again.
+- Follow-up: "Recall Pending" still showed in the IR and WLDA list rows and the WLDA Details status box. Screens now say "Recall", with a circular spinner in the list rows. The stored status is still "Recall Pending".
+
+## 2026-11-29 — Recall shows SAP's real status (simplified)
+
+- Bug: after SAP answered "Recalled", the app saved Draft and removed the workflow id. It also saved its own "Recall Pending" status before calling SAP.
+- Now: recall calls SAP, then reads SAP's status every 5 s until SAP closes the workflow (10 min limit). Only SAP's text is shown and saved; the workflow id is kept. Draft happens only through Edit with consent.
+- Removed the "Recall Pending" status, its retry flow and the follow-after-reload logic. WwellRecallService is now only "send, then report SAP's statuses"; IR and WLDA stores save them through the same code as refresh/open.
+- Reload during a recall: the lock and loader are gone; opening the record reads SAP's current status. Old rows stored as "Recall Pending" are replaced by SAP's status when opened.
+- Replaces the 2026-11-26/27 background-recall design in docs/superpowers/specs.
+- Checks: 708/709 Jest tests (existing LeftSidenavComponent nav-order test fails), lint, tsc, build pass. Checked live with the local SAP mock; real SAP not tested.
+
+## 2026-11-29 — IR: Location Map for Ministry + report download choice
+
+- New optional attachment slot **7.4 Location Map for Ministry** (`location-map-ministry`). Not part of the Submit gate.
+- **Download IR report** now opens a dialog with a "Report for" dropdown: **For Aramco use** / **For Ministry use**.
+  Same letter and other attachments in both; Aramco appends the Location Map, Ministry appends the Ministry map in the same place.
+- "For Ministry use" is disabled until a Ministry map is attached.
+- SAP submit (letter PDF and separate files) and the Notify email use the Aramco version; the Ministry map is never sent to SAP.
+- No backend change. Verified live on IR-9120 by checking the merged PDF pages for both choices, then removed the test files.
+
+## 2026-11-29 — Office report: "click still updates to Draft" while SAP says Recalled
+
+- Not reproducible with the current working tree. Tested IR and WLDA live with SAP returning Recalled: row click, re-click,
+  refresh, tabs, navigation, reload and idle wait all keep SAP's text; IR also eye icon, filters and other spellings.
+- The only Draft write seen: Edit, then confirm "Open for Editing" (the agreed reopen rule).
+- The last commit (0fe444d) still has the old recall service, which saves Draft with no workflow id when SAP says Recalled.
+- Build check: old build contains "recalled and returned to Draft"; current build contains "SAP status is now".
+- No code changed. Test records restored.

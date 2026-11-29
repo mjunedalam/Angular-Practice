@@ -1,13 +1,12 @@
 import { IntegratedRequirement, IntegratedRequirementStatus } from '@models/wwell-planning/integrated-requirement.model';
 import { WWELL_STATUS_COLORS, WwellStatusMeta, wwellStatusMeta } from '../shared/wwell-status.config';
-import { isWwellRecallPending } from '../shared/wwell-sap-progress.config';
 
 /** SAP text that means the workflow was actively killed rather than merely progressing — matched
  *  case-insensitively, the same way wwell-ir-approval.mapper.ts's stepStatus() reads a single
  *  step's own `response`. SAP's exact wording for these isn't part of our contract (the /display
  *  response only documents `wf_status_text` as free text), so this matches on the words themselves
  *  rather than a fixed value list. */
-// "Recall Pending" is excluded: the workflow is still open until SAP confirms the recall.
+// A "Recall Pending" is excluded: that workflow is still open.
 const SAP_TERMINATED_STATUS_TEXT = /reject|cancel|recall(?!\s*pending)/i;
 const SAP_APPROVED_STATUS_TEXT = /approve/i;
 const SAP_RECALLED_STATUS_TEXT = /recall(?!\s*pending)/i;
@@ -49,7 +48,6 @@ export function irBadgeMeta(ir: IntegratedRequirement): WwellStatusMeta {
   const fallback = WWELL_IR_STATUS_META[ir.status];
   if (!text) return fallback;
   if (/^draft$/i.test(text.trim())) return WWELL_IR_STATUS_META.draft;
-  if (isWwellRecallPending(text)) return wwellStatusMeta(text, WWELL_STATUS_COLORS.amber);
   if (SAP_TERMINATED_STATUS_TEXT.test(text)) return wwellStatusMeta(text, WWELL_STATUS_COLORS.red);
   if (SAP_APPROVED_STATUS_TEXT.test(text) && isChainComplete(ir)) return wwellStatusMeta(text, WWELL_STATUS_COLORS.green);
   if (SAP_APPROVED_STATUS_TEXT.test(text)) return wwellStatusMeta(text, WWELL_STATUS_COLORS.amber);

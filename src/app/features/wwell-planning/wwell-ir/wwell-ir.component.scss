@@ -778,6 +778,17 @@ $master-width: 240px;
   }
 }
 
+// While a recall runs, the loader takes the dot's place.
+.wwell-ir__badge--busy::before {
+  display: none;
+}
+
+.wwell-ir__badge-spinner {
+  flex: none;
+  --mat-progress-spinner-active-indicator-color: var(--badge-dot, currentColor);
+  --mdc-circular-progress-active-indicator-color: var(--badge-dot, currentColor);
+}
+
 /* ── Detail column ────────────────────────────────────────────── *
  * No longer the scroll container itself — `app-wwell-ir-editor` now bounds its own height
  * and owns its own internal scrolling (only `.ire__body` scrolls; its header/footer stay

@@ -87,7 +87,7 @@ export function mapIrFormValueToSubmission(
     },
   };
 
-  const files = [...raw.attachments.locationMap.file, ...raw.attachments.initiationRequest.file, ...raw.attachments.wlda.file];
+  const files = [...raw.attachments.locationMap.file, ...raw.attachments.initiationRequest.file, ...raw.attachments.wlda.file, ...raw.attachments.locationMapMinistry.file];
 
   return { payload, files };
 }

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, mo
 import { HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -13,7 +14,9 @@ import { ConfirmDialogService } from '@shared/components/confirm-dialog/confirm-
 import { NotificationService } from '@shared/components/notification/notification.service';
 import { WWELL_IR_SECTION_RAIL } from '../wwell-ir-editor/wwell-ir-section-rail.config';
 import { wwellIrTimelineStepStatus } from '../wwell-ir-editor/wwell-ir-timeline.util';
+import { WWELL_IR_MINISTRY_MAP_SLOT, WwellIrReportAudience, irAttachmentsFor } from '../wwell-ir-attachments.config';
 import { WwellIrLetterPdfService } from '../wwell-ir-letter-pdf.service';
+import { WwellIrReportDialogComponent, WwellIrReportDialogData } from '../wwell-ir-report-dialog/wwell-ir-report-dialog.component';
 import { irWellFullName } from '../wwell-ir-sap.config';
 import { hasKnownIrStatus, irBadgeMeta, isIrFullyApproved, isSapWorkflowTerminal, resolveLetterStampStatus, resolveLetterWorkflow } from '../wwell-ir.config';
 import { WwellIrService } from '../wwell-ir.service';
@@ -21,7 +24,7 @@ import { WwellIrStore } from '../store/wwell-ir.store';
 import { WwellIrViewDetailsComponent } from './wwell-ir-view-details/wwell-ir-view-details.component';
 import { WwellIrViewLetterComponent } from './wwell-ir-view-letter/wwell-ir-view-letter.component';
 import { WwellIrViewWellDesignComponent } from './wwell-ir-view-well-design/wwell-ir-view-well-design.component';
-import { isWwellRecallPending } from '../../shared/wwell-sap-progress.config';
+import { WWELL_SAP_PROGRESS } from '../../shared/wwell-sap-progress.config';
 
 type PdfStage = 'status' | 'diagram' | 'letter' | 'attachments' | 'ready';
 
@@ -119,17 +122,19 @@ export class WwellIrViewComponent {
   private readonly notify = inject(NotificationService);
   private readonly letterPdf = inject(WwellIrLetterPdfService);
   private readonly irStore = inject(WwellIrStore);
-  /** This record's recall request is out. */
+  /** This record's recall is running. */
   protected readonly isRecalling = computed(() => {
     const irSeq = this.ir().irSeq;
     return irSeq != null && this.irStore.recallRequestingIds().includes(irSeq);
   });
-  /** SAP accepted the recall but has not confirmed it; Recall then offers to send it again. */
-  protected readonly isRecallPending = computed(() => isWwellRecallPending(this.ir().sapWfStatusText));
+  /** An SAP status action (refresh, reopen) is running: no second one may start. */
+  protected readonly isSapBusy = computed(() => this.irStore.sapProgress() !== null);
+  protected readonly isReopening = computed(() => this.irStore.sapProgress() === WWELL_SAP_PROGRESS.reopening);
   private readonly emailStore = inject(EmailStore);
   private readonly emailService = inject(EmailService);
   private readonly authStore = inject(AuthStore);
   private readonly confirmDialog = inject(ConfirmDialogService);
+  private readonly dialog = inject(MatDialog);
 
   /** Only resolves while the `letter` tab is active — the `@switch` in the template below destroys
    *  the child otherwise. Used solely to reach `captureWellboreImage()`, the one piece of the
@@ -218,8 +223,11 @@ export class WwellIrViewComponent {
     }
   }
 
+  /** Asks who the report is for, then builds and downloads that version. */
   protected async downloadPdf(): Promise<void> {
-    const blob = await this.buildPdfBlob();
+    const audience = await this.askReportAudience();
+    if (!audience) return;
+    const blob = await this.buildPdfBlob(audience);
     if (!blob) return;
     this.pdfStage.set('ready');
     await new Promise<void>(resolve => setTimeout(resolve, PDF_READY_HOLD_MS));
@@ -233,6 +241,18 @@ export class WwellIrViewComponent {
     URL.revokeObjectURL(url);
   }
 
+  private askReportAudience(): Promise<WwellIrReportAudience | undefined> {
+    const data: WwellIrReportDialogData = {
+      code: this.ir().code,
+      hasMinistryMap: irAttachmentsFor(this.ir().attachments, WWELL_IR_MINISTRY_MAP_SLOT).length > 0,
+    };
+    const dialogRef = this.dialog.open<WwellIrReportDialogComponent, WwellIrReportDialogData, WwellIrReportAudience>(
+      WwellIrReportDialogComponent,
+      { data, panelClass: 'ir-upload-panel' },
+    );
+    return firstValueFrom(dialogRef.afterClosed());
+  }
+
   /** "GWD-49-2026_SHYB_1031.pdf" — the letter number and well, falling back to the IR code. */
   private pdfFileName(): string {
     const { letterNumber, wellName } = this.ir().requestReference;
@@ -240,9 +260,10 @@ export class WwellIrViewComponent {
     return `${parts.join('_').replace(/[\\/:*?"<>|\s]+/g, '-')}.pdf`;
   }
 
-  /** Captures the diagram, has the backend render the letter and merges the attachments; `null` (after
-   *  a toast) when the backend refuses. Drives `downloadingPdf`/`pdfStage` for the download. */
-  private async buildPdfBlob(): Promise<Blob | null> {
+  /** Captures the diagram, has the backend render the letter and merges the attachments of the `audience`'s report
+   *  (the Notify email sends the Aramco one); `null` (after a toast) when the backend refuses. Drives
+   *  `downloadingPdf`/`pdfStage` for the download. */
+  private async buildPdfBlob(audience: WwellIrReportAudience = 'aramco'): Promise<Blob | null> {
     const irSeq = this.ir().irSeq;
     if (irSeq === null || irSeq === undefined || this.downloadingPdf()) return null;
 
@@ -264,7 +285,7 @@ export class WwellIrViewComponent {
         ),
       );
       this.pdfStage.set('attachments');
-      return await this.letterPdf.mergeAttachments(letterBlob, ir);
+      return await this.letterPdf.mergeAttachments(letterBlob, ir, audience);
     } catch (err: unknown) {
       this.downloadingPdf.set(false);
       this.pdfStage.set(null);
