@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { WldaCreatePayload, WldaCreateResult, WldaLetter, WldaPrewap, WldaUpdatePayload } from '@models/wwell-planning/wlda.model';
@@ -33,7 +33,7 @@ export class WldaService {
 
   /**
    * Every pre-well plan, for the "Link to Water Well" dropdown: `GET /prewaps`
-   * (EXAD_AGWA_QUERIES_PKG.get_prewap_data_prc, docs/wlda/get_prewap_data_prc.sql).
+   * (EXAD_AGWA_QUERIES_PKG.get_prewap_data_prc).
    */
   getPrewaps(): Observable<WldaPrewap[]> {
     return this.http.get<ApiResponse<WldaPrewapRow>>(`${this.apiUrl}/prewaps`).pipe(map(res => res.data.map(toPrewap)));
@@ -45,9 +45,9 @@ export class WldaService {
   }
 
   /** One letter (get_wlda_letters_prc with both prewap and letter id), fresh from the database. */
-  getLetter(prewapSeq: number, ltrId: number): Observable<WldaLetter> {
+  getLetter(prewapSeq: number, ltrId: number, context?: HttpContext): Observable<WldaLetter> {
     return this.http
-      .get<ApiResponse<WldaLetter>>(`${this.apiUrl}/prewaps/${prewapSeq}/wlda-letters/${ltrId}`)
+      .get<ApiResponse<WldaLetter>>(`${this.apiUrl}/prewaps/${prewapSeq}/wlda-letters/${ltrId}`, { context })
       .pipe(map(res => res.data[0]));
   }
 
@@ -57,9 +57,9 @@ export class WldaService {
       .pipe(map(res => res.data[0]));
   }
 
-  updateLetter(prewapSeq: number, ltrId: number, payload: WldaUpdatePayload): Observable<WldaCreateResult> {
+  updateLetter(prewapSeq: number, ltrId: number, payload: WldaUpdatePayload, context?: HttpContext): Observable<WldaCreateResult> {
     return this.http
-      .put<ApiResponse<WldaCreateResult>>(`${this.apiUrl}/prewaps/${prewapSeq}/wlda-letters/${ltrId}`, payload)
+      .put<ApiResponse<WldaCreateResult>>(`${this.apiUrl}/prewaps/${prewapSeq}/wlda-letters/${ltrId}`, payload, { context })
       .pipe(map(res => res.data[0]));
   }
 

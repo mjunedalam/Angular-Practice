@@ -153,7 +153,7 @@ export function statusOfLetter(letter: Pick<WldaLetter, 'sapWfStatus'>): WldaSta
   const text = letter.sapWfStatus?.trim().toUpperCase() ?? '';
   if (text === 'APPROVED') return 'approved';
   if (text === '' || text === 'DRAFT') return 'draft';
-  if (/REJECT|CANCEL|RECALL/.test(text)) return 'rejected';
+  if (/REJECT|CANCEL|RECALL(?!\s*PENDING)/.test(text)) return 'rejected';
   return 'submitted';
 }
 

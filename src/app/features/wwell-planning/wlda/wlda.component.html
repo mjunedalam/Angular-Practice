@@ -77,9 +77,10 @@
             <p class="wlda__eyebrow">{{ store.mode() === 'create' ? 'New letter' : letterView.code }}</p>
             <h2 class="wlda__headline-title">{{ headline() }}</h2>
           </div>
-          <span class="wlda__badge wlda__badge--pill" [style.background]="statusMeta[letterView.status].bg" [style.color]="statusMeta[letterView.status].color">
-            <span class="wlda__dot" [style.background]="statusMeta[letterView.status].dot"></span>
-            {{ statusMeta[letterView.status].label }}
+          @let badge = store.selectedRecallPending() ? recallPendingMeta : statusMeta[letterView.status];
+          <span class="wlda__badge wlda__badge--pill" [style.background]="badge.bg" [style.color]="badge.color">
+            <span class="wlda__dot" [style.background]="badge.dot"></span>
+            {{ badge.label }}
           </span>
         </div>
 
@@ -88,7 +89,7 @@
             <button type="button" class="wlda__mode-btn" [class.wlda__mode-btn--on]="store.mode() === 'view'" [attr.aria-pressed]="store.mode() === 'view'" (click)="store.mode() === 'view' ? null : showView()">
               <mat-icon>visibility</mat-icon>View
             </button>
-            <button type="button" class="wlda__mode-btn" [class.wlda__mode-btn--on]="store.mode() === 'edit'" [attr.aria-pressed]="store.mode() === 'edit'" [disabled]="store.recalling()" (click)="store.mode() === 'edit' ? null : showEdit()">
+            <button type="button" class="wlda__mode-btn" [class.wlda__mode-btn--on]="store.mode() === 'edit'" [attr.aria-pressed]="store.mode() === 'edit'" [disabled]="store.selectedRecallBusy() || store.selectedRecallPending()" (click)="store.mode() === 'edit' ? null : showEdit()">
               <mat-icon>edit</mat-icon>Edit
             </button>
           </div>
@@ -125,7 +126,7 @@
               aria-label="Delete WLDA"
               matTooltip="Delete"
               matTooltipClass="ir-attachment-tooltip"
-              [disabled]="store.deleting() || store.saving()"
+              [disabled]="store.deleting() || store.saving() || store.selectedRecallBusy() || store.selectedRecallPending()"
               (click)="confirmDelete()"
             >
               <mat-icon>delete</mat-icon>
@@ -144,9 +145,9 @@
             </button>
           }
           @if (canRecall()) {
-            <button type="button" class="wlda__ghost" [disabled]="store.recalling()" [attr.aria-busy]="store.recalling()" (click)="recall()">
+            <button type="button" class="wlda__ghost" [disabled]="store.selectedRecallBusy()" [attr.aria-busy]="store.selectedRecallBusy()" (click)="recall()">
               <mat-icon aria-hidden="true">undo</mat-icon>
-              {{ store.recalling() ? 'Recalling…' : 'Recall' }}
+              {{ store.selectedRecallBusy() ? 'Recalling…' : store.selectedRecallPending() ? 'Retry recall' : 'Recall' }}
             </button>
           }
           @if (store.mode() === 'edit' || store.mode() === 'view') {
@@ -159,6 +160,13 @@
           }
         </div>
       </header>
+
+      @if (store.selectedRecallPending()) {
+        <p class="wlda__recall-note" role="status">
+          <mat-icon aria-hidden="true">hourglass_top</mat-icon>
+          Waiting for SAP to confirm the recall. This letter is locked until then; you can keep working elsewhere.
+        </p>
+      }
 
       <div class="wlda__panes" [class.wlda__panes--single]="!store.draft()">
         @if (store.draft(); as draft) {

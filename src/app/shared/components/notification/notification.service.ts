@@ -1,4 +1,4 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, signal, untracked } from '@angular/core';
 
 export type NotificationType = 'error' | 'info' | 'warn';
 export const DEFAULT_NOTIFICATION_DURATION_MS = 6000;
@@ -26,12 +26,16 @@ export class NotificationService {
     type: NotificationType = 'info',
     options?: NotificationOptions,
   ): void {
-    // The same failure is often reported twice (global interceptor + the caller's own handler).
-    if (this.notifications().some(n => n.type === type && n.message === message)) return;
-    const id = ++this.nextId;
-    const durationMs = Math.max(1000, options?.durationMs ?? this.defaultDurationMs());
-    this.notifications.update(list => [...list, { id, type, message, durationMs }]);
-    setTimeout(() => this.dismiss(id), durationMs);
+    // Callers often raise a toast from an effect(). Untracked, so that effect never comes to depend on the toast
+    // list and raise the same toast again each time it is dismissed.
+    untracked(() => {
+      // The same failure is often reported twice (global interceptor + the caller's own handler).
+      if (this.notifications().some(n => n.type === type && n.message === message)) return;
+      const id = ++this.nextId;
+      const durationMs = Math.max(1000, options?.durationMs ?? this.defaultDurationMs());
+      this.notifications.update(list => [...list, { id, type, message, durationMs }]);
+      setTimeout(() => this.dismiss(id), durationMs);
+    });
   }
 
   setDefaultDuration(durationMs: number): void {

@@ -140,9 +140,7 @@ export class WwellmapComponent implements OnInit, OnDestroy {
   }
 
   private initMapWithRetry(attempt = 0): void {
-    this.initMap().then(() => {
-      if (attempt > 0) console.log(`[Map] Connected after ${attempt + 1} attempt(s)`);
-    }).catch(() => {
+    this.initMap().catch(() => {
       if (this.isDestroyed) return;
       const delay = Math.min(1000 * Math.pow(2, attempt), this.MAX_RETRY_DELAY_MS);
       this.mapRetryTimeoutId = setTimeout(() => this.initMapWithRetry(attempt + 1), delay);

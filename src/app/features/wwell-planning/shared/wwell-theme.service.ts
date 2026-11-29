@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { ApplicationRef, Injectable, computed, effect, inject, signal } from '@angular/core';
+import { ApplicationRef, Injectable, NgZone, computed, effect, inject, signal } from '@angular/core';
 
 export type WwellTheme = 'light' | 'dark';
 /** Which top bar + left nav is showing: the redesigned `mono` shell, or the navy `legacy` one it replaced. */
@@ -48,6 +48,7 @@ const SWITCHING_MS = THEME_MS + 60;
 export class WwellThemeService {
   private readonly document = inject(DOCUMENT);
   private readonly appRef = inject(ApplicationRef);
+  private readonly zone = inject(NgZone);
   private readonly systemQuery = this.document.defaultView?.matchMedia?.(DARK_QUERY) ?? null;
   private readonly motionQuery = this.document.defaultView?.matchMedia?.(REDUCED_MOTION_QUERY) ?? null;
 
@@ -153,19 +154,23 @@ export class WwellThemeService {
     // removes it), and it has to be there when the first snapshot is taken.
     root.classList.add(CROSSFADE_CLASS);
 
-    const transition = this.document.startViewTransition(() => {
-      change();
-      // The attribute is written by an effect, and the second snapshot is taken as soon as this callback
-      // settles — so everything signal-driven is flushed here, or it lands after that snapshot and pops in
-      // once the fade is over.
-      this.apply(this.theme());
-      try {
-        this.appRef.tick();
-      } catch {
-        // Already inside change detection. `apply()` above has put the theme on <html>, which is the part the
-        // snapshot must have.
-      }
-    });
+    // The browser calls this outside Angular's zone. Without zone.run, an effect leaving the zone during tick()
+    // starts a second tick() inside it (NG0101).
+    const transition = this.document.startViewTransition(() =>
+      this.zone.run(() => {
+        change();
+        // The attribute is written by an effect, and the second snapshot is taken as soon as this callback
+        // settles — so everything signal-driven is flushed here, or it lands after that snapshot and pops in
+        // once the fade is over.
+        this.apply(this.theme());
+        try {
+          this.appRef.tick();
+        } catch {
+          // Already inside change detection. `apply()` above has put the theme on <html>, which is the part the
+          // snapshot must have.
+        }
+      }),
+    );
 
     const done = () => root.classList.remove(CROSSFADE_CLASS);
     transition.finished.then(done, done);

@@ -80,7 +80,7 @@ const creatingIrSignal = signal(false);
 const createIrErrorSignal = signal<string | null>(null);
 const deletingIrSignal = signal(false);
 const updatingIrStatusSignal = signal(false);
-const recallingIrSignal = signal(false);
+const recallRequestingIdsSignal = signal<readonly number[]>([]);
 
 const storeMock = {
   creatingIr: creatingIrSignal,
@@ -90,7 +90,7 @@ const storeMock = {
   deletingIr: deletingIrSignal,
   deleteIr: jest.fn(),
   updatingIrStatus: updatingIrStatusSignal,
-  recallingIr: recallingIrSignal,
+  recallRequestingIds: recallRequestingIdsSignal,
   recallIr: jest.fn(),
   irApprovalTimelineLoading: jest.fn(() => false),
   refreshIrApprovalStatus: jest.fn(),
@@ -179,7 +179,7 @@ describe('WwellIrEditorComponent', () => {
     createIrErrorSignal.set(null);
     deletingIrSignal.set(false);
     updatingIrStatusSignal.set(false);
-    recallingIrSignal.set(false);
+    recallRequestingIdsSignal.set([]);
   });
 
   afterEach(() => fixture?.destroy());

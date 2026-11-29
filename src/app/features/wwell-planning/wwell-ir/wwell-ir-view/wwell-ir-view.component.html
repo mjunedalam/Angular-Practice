@@ -47,15 +47,22 @@
           } @else {
             <mat-icon>undo</mat-icon>
           }
-          Recall
+          {{ isRecalling() ? 'Recalling…' : isRecallPending() ? 'Retry recall' : 'Recall' }}
         </button>
       }
-      <button type="button" mat-stroked-button class="irv__edit-btn" [disabled]="isRecalling()" (click)="editRequested.emit()">
+      <button type="button" mat-stroked-button class="irv__edit-btn" [disabled]="isRecalling() || isRecallPending()" (click)="editRequested.emit()">
         <mat-icon>edit</mat-icon>
         Edit
       </button>
     </div>
   </header>
+
+  @if (isRecallPending()) {
+    <p class="irv__recall-note" role="status">
+      <mat-icon aria-hidden="true">hourglass_top</mat-icon>
+      Waiting for SAP to confirm the recall. This IR is locked until then; you can keep working elsewhere.
+    </p>
+  }
 
   <div class="irv__tabs-row">
     <nav class="irv__tabs" role="tablist" aria-label="Integrated requirement view">

@@ -186,7 +186,6 @@ export const ActiveWwellStore = signalStore(
                                     selectedEpANum: targetEpANum,
                                     wellNamesPage: page,
                                 });
-                                console.log("Load List function in Store. I am calling loadDetail next")
                                 loadDetail({ date, epANum: targetEpANum });
                             },
                             error: (err: Error) => {
@@ -225,16 +224,12 @@ export const ActiveWwellStore = signalStore(
 
         return {
             initialize(date?: string, epANumOverride?: number): void {
-                console.log("Hi. I am initialize function")
                 loadListAndAutoSelect({
                     date: date ?? formatDateForInput(store.selectedDate()),
                     epANumOverride: epANumOverride ?? null,
                 });
-
-
             },
             loadWellNames(date?: string, epANumOverride?: number): void {
-                console.log("Hi. I am loadWellNames function")
                 loadListAndAutoSelect({
                     date: date ?? formatDateForInput(store.selectedDate()),
                     epANumOverride: epANumOverride ?? null,
@@ -250,12 +245,10 @@ export const ActiveWwellStore = signalStore(
                 const page = selectPageIndexForEpANum(names, epANum, store.wellNamesPage());
 
                 patchState(store, { selectedEpANum: epANum, wellNamesPage: page });
-                console.log("Select Well function in Store. I am calling loadDetail next")
                 loadDetail({ date, epANum });
             },
 
             setDate(date: string, options?: { autoSelectFirst?: boolean }): void {
-                console.log("[Store] setDate function")
                 // Preserve the active well across date changes so the same well stays
                 // selected if it exists in the new date's list; falls back to first if not.
                 const epANumOverride = options?.autoSelectFirst ? null : store.selectedEpANum();
@@ -271,7 +264,6 @@ export const ActiveWwellStore = signalStore(
                     ...(firstOnPage ? { selectedEpANum: firstOnPage.epANum } : {}),
                 });
                 if (firstOnPage) {
-                    console.log("Next Page function in Store. I am calling loadDetail next")
                     loadDetail({ date: formatDateForInput(store.selectedDate()), epANum: firstOnPage.epANum });
                 }
             },
@@ -284,7 +276,6 @@ export const ActiveWwellStore = signalStore(
                     ...(firstOnPage ? { selectedEpANum: firstOnPage.epANum } : {}),
                 });
                 if (firstOnPage) {
-                    console.log("Previous Page function in Store. I am calling loadDetail next")
                     loadDetail({ date: formatDateForInput(store.selectedDate()), epANum: firstOnPage.epANum });
                 }
             },

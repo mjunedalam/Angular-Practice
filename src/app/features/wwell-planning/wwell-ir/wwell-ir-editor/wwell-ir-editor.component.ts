@@ -447,7 +447,6 @@ export class WwellIrEditorComponent implements AfterViewInit {
       mapIntegratedRequirementToFormPatch(this.ir()).reference.main,
     );
     const linkedRequestId = group.get('linkedRequestId')?.value as string | null;
-    console.log('[IR:link] requestReferenceEdit — section opened', { irId: this.ir().id, linkedRequestId });
     if (linkedRequestId) this.applyLinkedRequestWell(group, linkedRequestId);
     return group;
   });
@@ -1072,7 +1071,6 @@ export class WwellIrEditorComponent implements AfterViewInit {
       if (!ctrl) return;
       const linkedRequestIdControl = ctrl.get('linkedRequestId');
       const subscription = linkedRequestIdControl?.valueChanges.subscribe((linkedRequestId: string) => {
-        console.log('[IR:link] "Link to Request" select — valueChanges fired', { linkedRequestId });
         if (linkedRequestId) this.applyLinkedRequestWell(ctrl, linkedRequestId);
       });
       onCleanup(() => subscription?.unsubscribe());
@@ -1153,12 +1151,8 @@ export class WwellIrEditorComponent implements AfterViewInit {
   }
 
   private applyLinkedRequestWell(referenceGroup: FormGroup, linkedRequestId: string): void {
-    console.log('[IR:link] applyLinkedRequestWell — start', { linkedRequestId, eligibleWellsLoaded: this.store.linkedRequestWells().length });
     const well = findLinkedWell(linkedRequestId, this.store.linkedRequestWells());
-    if (!well) {
-      console.log('[IR:link] applyLinkedRequestWell — no matching eligible well, aborting patch', { linkedRequestId });
-      return;
-    }
+    if (!well) return;
 
     const hasElevation = linkedWellHasElevation(well);
     const hasCoordinates = linkedWellHasCoordinates(well);
@@ -1172,25 +1166,15 @@ export class WwellIrEditorComponent implements AfterViewInit {
     if (hasTargetDepth) patch['targetDepthFt'] = well.targetDepth as number;
     patch['targetAquifer'] = hasTargetAquifer ? (well.targetAquifer as string) : '';
     patch['supportingBusiness'] = hasSupportingBusiness ? (well.supportings as string) : '';
-    console.log('[IR:link] applyLinkedRequestWell — patching form group', {
-      patch,
-      hasElevation,
-      hasCoordinates,
-      hasTargetDepth,
-      hasTargetAquifer,
-      hasSupportingBusiness,
-    });
     referenceGroup.patchValue(patch);
 
     referenceGroup.get('wellName')?.disable();
     this.setLinkedFieldLock(referenceGroup, 'surfaceElevationFtAsl', hasElevation);
-    console.log('[IR:link] applyLinkedRequestWell — done', { rawValue: referenceGroup.getRawValue() });
   }
 
   private setLinkedFieldLock(group: FormGroup, key: string, locked: boolean): void {
     const control = group.get(key);
     if (!control) return;
-    console.log('[IR:link] setLinkedFieldLock', { key, locked });
     if (locked) control.disable();
     else control.enable();
   }

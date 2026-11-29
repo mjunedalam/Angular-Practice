@@ -1,15 +1,17 @@
 import { extractHttpErrorMessage } from '@core/utils/http-error.util';
 import { computed, inject } from '@angular/core';
 import { environment } from '@env/environment';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpContext, HttpErrorResponse } from '@angular/common/http';
+import { SUPPRESS_GLOBAL_ERROR } from '@interceptors/error.interceptor';
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
 import { rxMethod } from '@ngrx/signals/rxjs-interop';
 import { tapResponse } from '@ngrx/operators';
-import { EMPTY, catchError, firstValueFrom, concatMap, delay, exhaustMap, forkJoin, from, map, of, pipe, switchMap, take, takeWhile, tap, timer } from 'rxjs';
+import { EMPTY, Observable, catchError, firstValueFrom, concatMap, delay, exhaustMap, forkJoin, from, map, of, pipe, switchMap, tap, throwError, timeout, TimeoutError } from 'rxjs';
 import { CreateIntegratedRequirementPayload, IntegratedRequirement } from '@models/wwell-planning/integrated-requirement.model';
 import { IrAttachment, IrAttachmentSlot, IrPendingAttachment } from '@models/wwell-planning/ir-attachment.model';
 import { WWELL_DELETE_DELAY_MS, WWELL_SAVE_DELAY_MS } from '@models/wwell-planning/wwell-planning-loading.constants';
 import { SapAttachmentFile } from '@models/sap/sap-trigger.model';
+import { SapWorkflowStatusResponse } from '@models/sap/sap-workflow-status.model';
 import { SapService } from '@services/sap/sap.service';
 import { S3Service } from '@services/s3/s3.service';
 import { NotificationService } from '@shared/components/notification/notification.service';
@@ -24,13 +26,20 @@ import { labelForSlot, slotFromObjectKey } from '../wwell-ir-attachments.config'
 import {
   buildSapWorkflowTitle,
   WWELL_IR_SAP_PROCESS_ID,
-  WWELL_IR_SAP_RECALL_POLL_MAX_ATTEMPTS,
-  WWELL_IR_SAP_RECALL_POLL_MS,
   WWELL_IR_SAP_SCENARIO_ID,
   WWELL_IR_SAP_WF_STATUS_DRAFT,
   WWELL_IR_SAP_WF_STATUS_IN_PROGRESS,
 } from '../wwell-ir-sap.config';
 import { isSapWorkflowRecalled } from '../wwell-ir.config';
+import {
+  WWELL_SAP_PENDING,
+  WWELL_SAP_PROGRESS,
+  WWELL_SAP_STATUS_TIMEOUT_MS,
+  WwellSapProgress,
+  isWwellRecallPending,
+} from '../../shared/wwell-sap-progress.config';
+import { WwellRecallRecord, WwellRecallService, WwellWorkflowState } from '../../shared/wwell-recall.service';
+import { attachmentReadError } from '../../shared/wwell-attachment-error.util';
 import { WwellIrStoreState, initialWwellIrState } from './wwell-ir.state';
 
 /** Raw base64 (no `data:` prefix) of a blob — the shape SAP's `attachment_files[].b64` expects. */
@@ -66,6 +75,11 @@ function errorMessage(err: unknown, fallback: string): string {
  *  422 validation shape (SapValidationError) over the generic `{ message }` envelope every other
  *  exad_agwa endpoint here uses — so a real "field X is required" from SAP reaches the user
  *  instead of a vague fallback. */
+/** For the recall's reads and writes, whose failures are retried or reported by the recall service. */
+function ownErrorHandling(): HttpContext {
+  return new HttpContext().set(SUPPRESS_GLOBAL_ERROR, true);
+}
+
 function sapErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof HttpErrorResponse) {
     const body: unknown = err.error;
@@ -195,37 +209,34 @@ export const WwellIrStore = signalStore(
   withMethods((
     store,
     svc = inject(WwellIrService),
+    recalls = inject(WwellRecallService),
     sap = inject(SapService),
     s3 = inject(S3Service),
     letterPdf = inject(WwellIrLetterPdfService),
     authStore = inject(AuthStore),
     notify = inject(NotificationService),
   ) => {
-    // Step 3, reached only after SAP has accepted the workflow (step 2): stamps the id and a
-    // local "In Progress" placeholder status onto the IR header (update_ir_sap_wf_prc — `seq`
-    // lands in sap_wf_id, WWELL_IR_SAP_WF_STATUS_IN_PROGRESS in sap_wf_status). Deliberately does
-    // NOT ask SAP's own GET /display for the real status first — see that constant's own doc
-    // comment for why a just-created workflow can safely assume "in progress" without asking, and
-    // WwellIrStore.loadIrApprovalTimeline for where the real status/chain get read back instead
-    // (any time the record is viewed, or refreshIrApprovalStatus is called on demand).
+    // Step 3, reached only after SAP has accepted the workflow (step 2): records the id on the IR header with
+    // "In Progress", then replaces that with SAP's real status. The id is saved first so it is never lost if
+    // SAP's status can't be read.
     //
     // Deliberately not called on a failed trigger: sap_wf_id/sap_wf_status describe a workflow
     // that exists in SAP, so recording one for a push SAP never accepted would leave the header
     // pointing at an id no SAP workflow was ever created under.
     function persistSapWorkflow(ir: IntegratedRequirement, irSeq: number, seq: number): void {
+      patchState(store, { sapProgress: WWELL_SAP_PROGRESS.updating });
       svc.updateIrSapWorkflow(irSeq, seq, WWELL_IR_SAP_WF_STATUS_IN_PROGRESS).subscribe({
         next: () => {
           patchState(store, {
-            updatingIrStatus: false,
             sapTriggerError: null,
             irs: markSubmittedForReview(store.irs(), ir.id, seq, WWELL_IR_SAP_WF_STATUS_IN_PROGRESS),
           });
-          // "In Progress" is only the placeholder: read SAP's real status and chain now (also saved to the header).
-          loadIrApprovalTimeline({ irSeq, sapWfId: seq });
+          fetchAndSaveSapStatus(irSeq, seq, WWELL_SAP_PROGRESS.updating, () => patchState(store, { updatingIrStatus: false }));
         },
         error: (err: unknown) =>
           patchState(store, {
             updatingIrStatus: false,
+            sapProgress: null,
             sapTriggerError: errorMessage(err, 'SAP workflow triggered, but failed to record it on the integrated requirement'),
           }),
       });
@@ -254,7 +265,10 @@ export const WwellIrStore = signalStore(
         map((b64): SapAttachmentFile => ({ file_name: `${ir.code}-letter.pdf`, b64 })),
       );
       const stored$ = submission.attachments.map(attachment =>
-        s3.fetch(attachment.objectKey).pipe(map((response): SapAttachmentFile => ({ file_name: attachment.fileName, b64: response.content }))),
+        s3.fetch(attachment.objectKey).pipe(
+          map((response): SapAttachmentFile => ({ file_name: attachment.fileName, b64: response.content })),
+          catchError((err: unknown) => throwError(() => attachmentReadError(attachment.fileName, err))),
+        ),
       );
       return forkJoin([letter$, ...stored$]);
     }
@@ -287,111 +301,180 @@ export const WwellIrStore = signalStore(
               error: (err: unknown) =>
                 patchState(store, {
                   updatingIrStatus: false,
+                  sapProgress: null,
                   sapTriggerError: sapErrorMessage(err, 'Failed to trigger the SAP review workflow'),
                 }),
             });
         },
         // Nothing to trigger or persist without a real id — never call SAP with a fabricated one.
         error: (err: unknown) =>
-          patchState(store, { updatingIrStatus: false, sapTriggerError: errorMessage(err, 'Failed to generate a SAP workflow id') }),
+          patchState(store, { updatingIrStatus: false, sapProgress: null, sapTriggerError: errorMessage(err, 'Failed to generate a SAP workflow id') }),
       });
     }
 
-    // Two calls against SAP AAE: DELETE /recall against the workflow's existing id (no new id to
-    // mint — recall acts on the workflow submitIrForReview already created), then GET /display for
-    // the real, current status/chain. The real recall response is a bare acknowledgement
-    // (`{ message: string }`), not a workflow-status payload — confirmed live in production, where
-    // treating it as one crashed reading `.header.wf_status_text` off a response with no `header` at
-    // all. There's nothing to read a status out of the recall response itself, so ask SAP directly
-    // afterward, the same way loadIrApprovalTimeline does.
-    //
-    // Nothing needs persisting back to the IR header here either: recall doesn't mint a new
-    // sapWfId (the header's existing one is still correct), and every place that shows
-    // sapWfStatusText already gets it fresh from this same live GET on every selection/reload
-    // (loadIrDetail → loadIrApprovalTimeline) — a value guessed from the recall response and PATCHed
-    // onto the header would only be a redundant placeholder, immediately overwritten.
-    //
-    // `recallingIr` deliberately stays true across both calls, not just the first — it's what the
-    // editor's footer button reads for its spinner, and flipping it false the moment the recall ack
-    // lands would stop the spinner mid-action, right as the follow-up status fetch starts.
-    function recallSapWorkflow(irSeq: number, sapWfId: number): void {
-      const networkId = authStore.networkId() ?? '';
-      sap.recall(WWELL_IR_SAP_PROCESS_ID, sapWfId, networkId).subscribe({
-        // SAP applies a recall asynchronously (~5-7s), so one immediate GET /display still reads the
-        // old status. Poll until it reports Recalled (each read is shown as it arrives), capped at
-        // WWELL_IR_SAP_RECALL_POLL_MAX_ATTEMPTS; a failed read is just retried on the next tick.
-        next: () => {
-          let sawStatus = false;
-          let lastText: string | null = null;
-          timer(WWELL_IR_SAP_RECALL_POLL_MS, WWELL_IR_SAP_RECALL_POLL_MS)
-            .pipe(
-              take(WWELL_IR_SAP_RECALL_POLL_MAX_ATTEMPTS),
-              concatMap(() => sap.getWorkflowStatus(WWELL_IR_SAP_PROCESS_ID, sapWfId).pipe(catchError(() => of(null)))),
-              tap(status => {
-                if (!status) return;
-                sawStatus = true;
-                lastText = status.header.wf_status_text;
-                patchState(store, {
-                  irs: store.irs().map(item =>
-                    item.irSeq === irSeq
-                      ? { ...item, chain: mapSapWorkflowStatusToApprovalChain(status), sapWfStatusText: status.header.wf_status_text }
-                      : item,
-                  ),
-                });
-              }),
-              takeWhile(status => !status || !isSapWorkflowRecalled(status.header.wf_status_text), true),
-            )
-            .subscribe({
-              complete: () => {
-                if (isSapWorkflowRecalled(lastText)) {
-                  resetIrToDraft(irSeq, sapWfId, 'Workflow recalled, but the IR could not be reset to Draft');
-                  return;
-                }
-                // Recall not confirmed within the polling window: keep what SAP last said, and say so.
-                if (lastText !== null) syncSapStatusToTable(irSeq, sapWfId, null, lastText);
-                patchState(store, {
-                  recallingIr: false,
-                  sapRecallError: sawStatus
-                    ? 'SAP has not confirmed the recall yet — refresh the approval status shortly'
-                    : 'Workflow recalled, but failed to refresh its latest status',
-                });
-              },
-            });
-        },
-        // SAP refused the recall — surface the failure and leave the header exactly as it was, same
-        // as a refused trigger.
-        error: (err: unknown) =>
-          patchState(store, {
-            recallingIr: false,
-            sapRecallError: sapErrorMessage(err, 'Failed to recall the SAP review workflow'),
-          }),
+    /** Shows a record's stored workflow: Draft once the id is gone, otherwise the saved status. */
+    function applyRecallState(irSeq: number, state: WwellWorkflowState): void {
+      patchState(store, {
+        irs: store.irs().map(item => {
+          if (item.irSeq !== irSeq) return item;
+          return state.wfId === null
+            ? { ...item, status: 'draft' as const, sapWfId: null, sapWfStatusText: state.wfStatus, chain: [] }
+            : { ...item, sapWfId: state.wfId, sapWfStatusText: state.wfStatus };
+        }),
       });
+    }
+
+    /** Re-reads the approval chain of a workflow SAP closed some other way than by recalling it. */
+    function refreshClosedChain(irSeq: number, state: WwellWorkflowState): void {
+      if (state.wfId === null || isWwellRecallPending(state.wfStatus)) return;
+      sap.getWorkflowStatus(WWELL_IR_SAP_PROCESS_ID, state.wfId).subscribe({
+        next: status =>
+          patchState(store, {
+            irs: store.irs().map(item =>
+              item.irSeq === irSeq && item.sapWfId === state.wfId ? { ...item, chain: mapSapWorkflowStatusToApprovalChain(status) } : item,
+            ),
+          }),
+        // The saved status is already shown; the chain is read again when the record is next opened.
+        error: () => undefined,
+      });
+    }
+
+    /** How the recall service reads, saves and shows this IR. It may outlive this screen. */
+    function recallRecord(irSeq: number, wfId: number): WwellRecallRecord {
+      return {
+        key: `ir:${irSeq}`,
+        label: store.irs().find(item => item.irSeq === irSeq)?.code ?? `IR ${irSeq}`,
+        processId: WWELL_IR_SAP_PROCESS_ID,
+        wfId,
+        readStored: () =>
+          svc.getIrs(ownErrorHandling()).pipe(
+            map(irs => {
+              const found = irs.find(item => item.irSeq === irSeq);
+              if (!found) throw new HttpErrorResponse({ status: 404 });
+              return { wfId: found.sapWfId ?? null, wfStatus: found.sapWfStatusText };
+            }),
+          ),
+        save: state => svc.updateIrSapWorkflow(irSeq, state.wfId, state.wfStatus ?? WWELL_IR_SAP_WF_STATUS_DRAFT, ownErrorHandling()),
+        show: state => applyRecallState(irSeq, state),
+        onSettled: state => {
+          applyRecallState(irSeq, state);
+          refreshClosedChain(irSeq, state);
+        },
+      };
+    }
+
+    function followRecall(irSeq: number): void {
+      const wfId = store.irs().find(item => item.irSeq === irSeq)?.sapWfId;
+      if (wfId != null) recalls.follow(recallRecord(irSeq, wfId));
+    }
+
+    /** The recall runs in the background and only this record is locked. The service reports the outcome, because the
+     *  user may have moved on. */
+    function requestRecall(irSeq: number, wfId: number, previousStatus: string): void {
+      patchState(store, { recallRequestingIds: [...store.recallRequestingIds(), irSeq] });
+      recalls.recall(recallRecord(irSeq, wfId), previousStatus, () =>
+        patchState(store, { recallRequestingIds: store.recallRequestingIds().filter(id => id !== irSeq) }),
+      );
+    }
+
+    /** True while a record's recall is being sent or is waiting for SAP: nothing else may change it. */
+    function isRecallLocked(irSeq: number): boolean {
+      const text = store.irs().find(item => item.irSeq === irSeq)?.sapWfStatusText;
+      return store.recallRequestingIds().includes(irSeq) || isWwellRecallPending(text);
     }
 
     // Back to an unsubmitted Draft: workflow id cleared and status "Draft" written to the header, the approval chain
-    // dropped. Used once SAP confirms a recall, and when the user reopens a closed workflow for editing.
-    function resetIrToDraft(irSeq: number, sapWfId: number | null, failureMessage: string): void {
-      svc.updateIrSapWorkflow(irSeq, null, WWELL_IR_SAP_WF_STATUS_DRAFT).subscribe({
-        next: () =>
+    // dropped.
+    function writeIrDraft(irSeq: number, sapWfId: number | null): Observable<void> {
+      return svc.updateIrSapWorkflow(irSeq, null, WWELL_IR_SAP_WF_STATUS_DRAFT).pipe(
+        timeout(WWELL_SAP_STATUS_TIMEOUT_MS),
+        tap(() =>
           patchState(store, {
-            recallingIr: false,
-            sapRecallError: null,
             irs: store.irs().map(item =>
               item.irSeq === irSeq && item.sapWfId === sapWfId
                 ? { ...item, status: 'draft' as const, sapWfId: null, sapWfStatusText: WWELL_IR_SAP_WF_STATUS_DRAFT, chain: [] }
                 : item,
             ),
           }),
-        error: () => patchState(store, { recallingIr: false, sapRecallError: failureMessage }),
+        ),
+      );
+    }
+
+    // Used when the user reopens a closed workflow for editing.
+    function resetIrToDraft(irSeq: number, sapWfId: number | null, progress: WwellSapProgress, failureMessage: string): void {
+      patchState(store, { sapProgress: progress });
+      writeIrDraft(irSeq, sapWfId).subscribe({
+        next: () => patchState(store, { sapProgress: null, sapRecallError: null }),
+        error: (err: unknown) =>
+          patchState(store, {
+            sapProgress: null,
+            ...(err instanceof TimeoutError ? { sapNotice: WWELL_SAP_PENDING.save } : { sapRecallError: failureMessage }),
+          }),
       });
     }
 
     // Keeps exad_gwd_ir_header.sap_wf_status in step with what SAP actually reports, so the list (which reads that
-    // column) files the record under the right bucket without having to open it. Fire-and-forget: a failed write
-    // only means the next view tries again.
-    function syncSapStatusToTable(irSeq: number, sapWfId: number, previousText: string | null, text: string): void {
-      if (previousText === text) return;
-      svc.updateIrSapWorkflow(irSeq, sapWfId, text).subscribe({ error: () => undefined });
+    // column) files the record under the right bucket without having to open it. A failed write is ignored here: the
+    // next read of the record tries again.
+    function syncSapStatusToTable(irSeq: number, sapWfId: number, previousText: string | null, text: string): Observable<void> {
+      if (previousText === text) return EMPTY;
+      return svc.updateIrSapWorkflow(irSeq, sapWfId, text).pipe(
+        timeout(WWELL_SAP_STATUS_TIMEOUT_MS),
+        catchError(() => EMPTY),
+      );
+    }
+
+    /** Puts SAP's real status and chain on the record and returns the header write. Nothing happens if the record has
+     *  since been reset or resubmitted, because writing it back would restore the old workflow id. */
+    function applySapStatus(irSeq: number, sapWfId: number, status: SapWorkflowStatusResponse): Observable<void> {
+      const current = store.irs().find(item => item.irSeq === irSeq);
+      if (current && current.sapWfId !== sapWfId) return EMPTY;
+      const text = status.header.wf_status_text;
+      // The recall service saves a pending recall's outcome; here only the chain is shown.
+      if (isWwellRecallPending(current?.sapWfStatusText)) {
+        patchState(store, {
+          irs: store.irs().map(item => (item.irSeq === irSeq ? { ...item, chain: mapSapWorkflowStatusToApprovalChain(status) } : item)),
+        });
+        followRecall(irSeq);
+        return EMPTY;
+      }
+      // A recall SAP confirmed after the app stopped waiting for it: the IR goes back to Draft now.
+      if (isSapWorkflowRecalled(text)) return writeIrDraft(irSeq, sapWfId).pipe(catchError(() => EMPTY));
+      patchState(store, {
+        irs: store.irs().map(item =>
+          item.irSeq === irSeq ? { ...item, chain: mapSapWorkflowStatusToApprovalChain(status), sapWfStatusText: text } : item,
+        ),
+      });
+      return syncSapStatusToTable(irSeq, sapWfId, current?.sapWfStatusText ?? null, text);
+    }
+
+    /** Reads SAP's status and saves it, keeping the screen blocked until both are done. Used after a submit and by the
+     *  manual refresh. It has its own subscription: loadIrApprovalTimeline cancels its request when another record is
+     *  selected. */
+    function fetchAndSaveSapStatus(irSeq: number, sapWfId: number, progress: WwellSapProgress, onDone: () => void = () => undefined): void {
+      patchState(store, { sapProgress: progress, sapNotice: null, irApprovalTimelineLoading: true, irApprovalTimelineError: null });
+      const finish = () => {
+        patchState(store, { sapProgress: null, irApprovalTimelineLoading: false });
+        onDone();
+      };
+      sap
+        .getWorkflowStatus(WWELL_IR_SAP_PROCESS_ID, sapWfId)
+        .pipe(
+          timeout(WWELL_SAP_STATUS_TIMEOUT_MS),
+          concatMap(status => applySapStatus(irSeq, sapWfId, status)),
+        )
+        .subscribe({
+          complete: finish,
+          error: (err: unknown) => {
+            patchState(
+              store,
+              err instanceof TimeoutError
+                ? { sapNotice: WWELL_SAP_PENDING.status }
+                : { irApprovalTimelineError: sapErrorMessage(err, 'Failed to load the SAP approval workflow status') },
+            );
+            finish();
+          },
+        });
     }
 
     const loadIrs = rxMethod<void>(
@@ -400,7 +483,12 @@ export const WwellIrStore = signalStore(
         switchMap(() =>
           svc.getIrs().pipe(
             tapResponse({
-              next: irs => patchState(store, { irs, irsLoading: false }),
+              next: irs => {
+                patchState(store, { irs, irsLoading: false });
+                irs.forEach(ir => {
+                  if (ir.irSeq != null && isWwellRecallPending(ir.sapWfStatusText)) followRecall(ir.irSeq);
+                });
+              },
               error: (err: unknown) => patchState(store, { irsLoading: false, irsError: errorMessage(err, 'Failed to load integrated requirements') }),
             }),
           ),
@@ -413,24 +501,16 @@ export const WwellIrStore = signalStore(
     // request (a red "(canceled)" row in the network tab) in favor of an identical second one.
     const loadLinkedRequestWells = rxMethod<void>(
       pipe(
-        tap(() => {
-          console.log('[IR:link] loadLinkedRequestWells — fetching GET /wells/eligible-for-ir');
-          patchState(store, { linkedRequestWellsLoading: true, linkedRequestWellsError: null });
-        }),
+        tap(() => patchState(store, { linkedRequestWellsLoading: true, linkedRequestWellsError: null })),
         exhaustMap(() =>
           svc.getEligibleWellsForIr().pipe(
             tapResponse({
-              next: linkedRequestWells => {
-                console.log('[IR:link] loadLinkedRequestWells — response received', { count: linkedRequestWells.length, linkedRequestWells });
-                patchState(store, { linkedRequestWells, linkedRequestWellsLoading: false });
-              },
-              error: (err: unknown) => {
-                console.log('[IR:link] loadLinkedRequestWells — request failed', err);
+              next: linkedRequestWells => patchState(store, { linkedRequestWells, linkedRequestWellsLoading: false }),
+              error: (err: unknown) =>
                 patchState(store, {
                   linkedRequestWellsLoading: false,
                   linkedRequestWellsError: errorMessage(err, 'Failed to load wells eligible for IR initiation'),
-                });
-              },
+                }),
             }),
           ),
         ),
@@ -561,27 +641,8 @@ export const WwellIrStore = signalStore(
           return sap.getWorkflowStatus(WWELL_IR_SAP_PROCESS_ID, sapWfId).pipe(
             tapResponse({
               next: status => {
-                // The record was reset or resubmitted while this read was in flight: writing it back would restore
-                // the old workflow id on the header.
-                const current = store.irs().find(item => item.irSeq === irSeq);
-                if (current && current.sapWfId !== sapWfId) {
-                  patchState(store, { irApprovalTimelineLoading: false });
-                  return;
-                }
-                syncSapStatusToTable(irSeq, sapWfId, store.irs().find(item => item.irSeq === irSeq)?.sapWfStatusText ?? null, status.header.wf_status_text);
-                patchState(store, {
-                  // header.wf_status_text is the real workflow status SAP is showing right now —
-                  // surfaced on the list badge (wwell-ir.component.html) in place of the local
-                  // "Submit for Review" stand-in markSubmittedForReview sets optimistically, so a
-                  // freshly-submitted record doesn't keep showing that stale label once SAP's own
-                  // status is known.
-                  irs: store.irs().map(item =>
-                    item.irSeq === irSeq
-                      ? { ...item, chain: mapSapWorkflowStatusToApprovalChain(status), sapWfStatusText: status.header.wf_status_text }
-                      : item,
-                  ),
-                  irApprovalTimelineLoading: false,
-                });
+                applySapStatus(irSeq, sapWfId, status).subscribe();
+                patchState(store, { irApprovalTimelineLoading: false });
               },
               error: (err: unknown) =>
                 patchState(store, {
@@ -896,10 +957,8 @@ export const WwellIrStore = signalStore(
       /**
        * "Submit for Review" is the SAP workflow submission, in three steps against two backends:
        * mint a workflow id (agwa-planning's get_wf_next_id_fnc) → push the workflow to SAP AAE
-       * under that id (SapService.trigger) → record the id and a local "in progress" placeholder
-       * on the IR header (update_ir_sap_wf_prc). Deliberately does not also call SAP's own GET
-       * /display to ask for a real status — see WWELL_IR_SAP_WF_STATUS_IN_PROGRESS's own doc
-       * comment — so submitting stays fast and only ever costs one round-trip to SAP itself.
+       * under that id (SapService.trigger) → record the id on the IR header (update_ir_sap_wf_prc) with
+       * "In Progress". SAP's real status (GET /display) is then read and saved over it.
        *
        * There is no separate IR status-transition call: exad_gwd_ir_header has no status column of
        * its own, so the SAP workflow columns this writes ARE the record of having submitted.
@@ -907,6 +966,7 @@ export const WwellIrStore = signalStore(
        * whole action rather than flickering between steps.
        */
       submitIrForReview(ir: IntegratedRequirement): void {
+        if (store.sapProgress() !== null || (ir.irSeq != null && isRecallLocked(ir.irSeq))) return;
         // A draft that was never saved has no ir_seq to file the workflow under, so there would be
         // nothing to record the outcome against — refuse before calling SAP rather than after.
         if (ir.irSeq == null) {
@@ -917,7 +977,7 @@ export const WwellIrStore = signalStore(
           patchState(store, { sapTriggerError: 'Attach a Location Map before submitting for review.' });
           return;
         }
-        patchState(store, { updatingIrStatus: true, sapTriggerError: null });
+        patchState(store, { updatingIrStatus: true, sapTriggerError: null, sapNotice: null, sapProgress: WWELL_SAP_PROGRESS.submitting });
         triggerSapWorkflow(ir, ir.irSeq);
       },
 
@@ -926,20 +986,23 @@ export const WwellIrStore = signalStore(
        *  the store method is the one place that actually matters: there is no workflow to recall
        *  without a real `irSeq`/`sapWfId` pair to act on. */
       recallIr(ir: IntegratedRequirement): void {
+        if (store.sapProgress() !== null) return;
         if (ir.irSeq == null || ir.sapWfId == null) {
           patchState(store, { sapRecallError: 'This integrated requirement has not been submitted for review.' });
           return;
         }
-        patchState(store, { recallingIr: true, sapRecallError: null });
-        recallSapWorkflow(ir.irSeq, ir.sapWfId);
+        // A pending record may be recalled again: SAP is rechecked and the recall resent if it must be.
+        if (store.recallRequestingIds().includes(ir.irSeq)) return;
+        patchState(store, { sapRecallError: null, sapNotice: null });
+        requestRecall(ir.irSeq, ir.sapWfId, ir.sapWfStatusText ?? WWELL_IR_SAP_WF_STATUS_IN_PROGRESS);
       },
 
       /** Reopens an IR whose workflow is already closed (rejected, recalled, cancelled or approved) for editing. A live
        *  workflow must go through recallIr instead, or it would stay pending in SAP. */
       reopenIr(ir: IntegratedRequirement): void {
-        if (ir.irSeq == null) return;
-        patchState(store, { sapRecallError: null });
-        resetIrToDraft(ir.irSeq, ir.sapWfId ?? null, 'Failed to reopen the integrated requirement for editing');
+        if (ir.irSeq == null || store.sapProgress() !== null || isRecallLocked(ir.irSeq)) return;
+        patchState(store, { sapRecallError: null, sapNotice: null });
+        resetIrToDraft(ir.irSeq, ir.sapWfId ?? null, WWELL_SAP_PROGRESS.reopening, 'Failed to reopen the integrated requirement for editing');
       },
 
       /** On-demand counterpart to the automatic loadIrDetail → loadIrApprovalTimeline refresh: lets
@@ -948,8 +1011,8 @@ export const WwellIrStore = signalStore(
        *  reselect. A no-op for a record with no `sapWfId` — there is no SAP workflow to ask about
        *  yet, same guard `loadIrApprovalTimeline` itself already applies. */
       refreshIrApprovalStatus(irSeq: number, sapWfId: number | null): void {
-        if (sapWfId == null) return;
-        loadIrApprovalTimeline({ irSeq, sapWfId });
+        if (sapWfId == null || store.sapProgress() !== null) return;
+        fetchAndSaveSapStatus(irSeq, sapWfId, WWELL_SAP_PROGRESS.refreshing);
       },
 
       /** Reads SAP's live status/chain for the record's CURRENT workflow, writes it into the store
@@ -961,7 +1024,11 @@ export const WwellIrStore = signalStore(
         if (ir.irSeq == null || ir.sapWfId == null) return ir;
         try {
           const status = await firstValueFrom(sap.getWorkflowStatus(WWELL_IR_SAP_PROCESS_ID, ir.sapWfId));
-          const fresh = { chain: mapSapWorkflowStatusToApprovalChain(status), sapWfStatusText: status.header.wf_status_text };
+          const stored = store.irs().find(item => item.irSeq === ir.irSeq)?.sapWfStatusText ?? ir.sapWfStatusText;
+          const fresh = {
+            chain: mapSapWorkflowStatusToApprovalChain(status),
+            sapWfStatusText: isWwellRecallPending(stored) ? stored : status.header.wf_status_text,
+          };
           patchState(store, { irs: store.irs().map(item => (item.irSeq === ir.irSeq ? { ...item, ...fresh } : item)) });
           return { ...ir, ...fresh };
         } catch {

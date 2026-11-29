@@ -1953,3 +1953,84 @@ on the final architecture — each step driven by a specific user correction, no
 - **Enterprise list layout (wide screens):** the floating cards zig-zagged on a wide screen (mixed open/folded heights in an auto-fit grid, stretched empty boxes). Long-form rows are now ONE aligned bordered list — label · preview · chevron, hairline between rows; an opened row shows numbered steps under the preview column, capped at 86ch. Rows with nothing entered are hidden (and a block with nothing left is dropped) except Flow Test / Development/Testing (`KvRow.alwaysShow`, shown as "Not specified"); empty spec cells are hidden too. A row with a single instruction is plain text (no pointless toggle), so fold-all only counts multi-instruction rows. The completion spec strip is a single row of equal cells on a wide host and the two-tier headline layout on a narrow one (container queries, not window media queries — same component sits in the narrow editor and the wide View card). Verified at 1920 and 1280 on the editor and the View page.
 - 2026-11-18: Renamed 'Development/Testing' (and letter's 'Development Pump Test') to 'Pumping Test' in editor, View, letter preview and agwa-planning irLetter.html.
 - 2026-11-18: IR letter PDF (agwa-planning irLetter.html; used by download, SAP, email): body 9→10pt, section headings 9.5→13pt semibold, tables 9→9.5pt, side margins 0.85→0.65in so the fixed 3-page layout still holds (IrLetterRenderTest passes).
+
+## 2026-11-26
+
+### wwell-ir: status lifecycle and "open for editing"
+
+- **Rules:** new IR = Draft; Submit for Review now reads SAP's real status right after the trigger (it used to stay on the "In Progress" placeholder until the record was reopened); Recall resets to Draft once SAP confirms it. Clone was considered and dropped.
+- **Locked records:** a submitted or approved IR (`isIrLockedForEdit`) always opens on the read-only view; Recall moved there from the editor footer. **Edit** warns that the IR returns to Draft, loses its SAP workflow and needs approval again. A live workflow is recalled first; a closed one (approved / rejected / cancelled / recalled) is reset directly (`reopenIr`).
+- **Fixed on the way:** submit-then-recall in one session left Submit for Review hidden; a late SAP status read could write the old workflow id back; an unconfirmed recall could report success.
+- 142 wwell-ir tests pass, tsc/eslint clean. Verified live on IR-9117: Open for Editing, submit (trigger then display), Recall and Edit; DB header checked after each. Local data gotcha: attachment bytes for IR-9083/9085 are missing in s3-client-service (fetch 404), so they can't be submitted until re-uploaded.
+- There is no Delete IR button in the UI (removed in 3c43bc2c); `store.deleteIr` is currently unused by any component.
+
+### "Link to well" refresh + WLDA SAP workflow
+
+- **Bug:** New IR / New WLDA showed a stale well list. IR re-fetched only on selecting a saved record (a draft has no irSeq); WLDA fetched once when its route store was created. Both New buttons now re-fetch `/wells/eligible-for-ir`.
+- **WLDA now follows the IR rules:** New saves as Draft only ("Save as Draft"; Submit is a separate step); SAP's real status is saved on the letter when read (`APPROVED` upper-case plus `sap_wf_aprv_dt`, because `current_flg` matches it exactly); confirmed recall resets to Draft; submitted/approved letters are read-only (`isWldaLocked`) and **Edit** warns before resetting (live workflow recalled first). No backend change.
+- 188 wwell-planning tests, tsc, eslint pass. Verified live on temporary letters WLDA-16/17 (both deleted); WLDA-11/13/15 rows unchanged.
+- Open: Delete is still offered for a letter with a live workflow (leaves it pending in SAP).
+- WLDA "Link to Water Well" now uses `GET /prewaps` (`get_prewap_data_prc`, `docs/wlda/get_prewap_data_prc.sql`, unchanged; local DB already matched), so every pre-well plan is offered, labelled `w_prim_hid_w_num`. Row mapping: `surfacen`/`surfacee` → northing/easting; Total Depth = `td_md` only, no fallback to `target_dpth` (user's call: only what the proc returns for that column; local: td_md filled on 1 of 11, gosp_area_plant on 0). Verified live: 11 options, HAIL_601 auto-fills; nothing saved.
+
+## 2026-11-26 — New IR is saved as Draft by the backend
+
+- Cause of empty `sap_wf_status`: the insert does not write it; `Draft` came only from a second request sent by the browser, whose failure is ignored.
+- Rule from the user: stored procedures are not changed. An earlier procedure edit was reverted (both files and the local DB).
+- Fix: after creating a new IR, agwa-planning (`IntegratedRequirementServiceImpl.persist`) calls the existing `update_ir_sap_wf_prc` with no workflow id and status `Draft`. A failure is logged and does not fail the save.
+- Verified through the API: create → Draft; re-save of an IR marked In Progress keeps its status and id.
+- Found, not fixed: `DELETE /integrated-requirements/{irSeq}` returns 204 but the header row stays.
+- Existing rows with an empty status were not changed.
+
+## 2026-11-26 — SAP's real status is saved on submit, even after switching IR
+
+- Cause: the status read after Submit for Review used the loader that cancels its request when another IR is selected, leaving the submitted IR as In Progress.
+- Fix: `wwell-ir.store.ts` gives the submit its own status read (`saveSubmittedSapStatus`), sharing `applySapStatus` with the selection loader.
+- Verified: temporary test failed before and passed after (not kept); live submit of IR-9083 with a switch before SAP replied saved In Process (attachment download stubbed in the test browser, local files are missing). IR-9083 reset to Draft. 188 planning tests, types and lint pass.
+
+## 2026-11-26 — Blocking screen loader for SAP workflow actions (IR and WLDA)
+
+- New `shared/components/screen-loader` (dialog that ignores Esc and backdrop clicks); messages and the 30s status timeout are in `wwell-planning/shared/wwell-sap-progress.config.ts`.
+- IR and WLDA stores expose `sapProgress`; it covers submit, recall, reopen for editing and manual status refresh, and stays set until the final status is saved. While set, other SAP actions are ignored, route changes are refused and the browser warns on close/refresh.
+- Automatic status reads when a record is selected do not block.
+- WLDA submit now saves SAP's real status even if the selection changes.
+- Live: IR-9083 submit + recall (attachment download stubbed in the test browser) and temporary WLDA letter 18 submit + recall (deleted after); clicks, Esc and Back were blocked; light and dark checked. IR-9083 is back to Draft.
+
+- Loader wording shortened: Submitting… / Sending to SAP… / Fetching SAP status… / Updating status… / Recalling…; hint "Please don't close this page."
+
+## 2026-11-26 — Legacy IRs with no status and no workflow id are Draft
+
+- `wwell-ir-summary.mapper.ts`: no `sap_wf_id` and an empty or Draft `sap_wf_status` now gives status draft even when `publish_flg` is Y (Active list, editable). Rows with an id or a real status are unchanged. No database rows are written.
+- Verified with temporary mapper tests and live on IR-9115 (publish flag set to Y for the test, then restored). 195 tests, types and lint pass.
+
+## 2026-11-26 — Loader messages follow the user action; recall wait bounded
+
+- Replaces the earlier wording: Submitting… → Updating status…; Recalling… → Updating status…; Reopening…; Refreshing status…. No internal-step messages (no Fetching / Sending).
+- Fix: the recall confirmation wait is now 30s in total (before, each of 12 status reads could take 30s).
+- Verified: 286 tests, types, lint, build; temporary test for a recall SAP never answers; live messages for IR submit, recall, reopen, refresh and WLDA submit, recall, refresh (temporary letter 19 deleted). WLDA reopen not confirmed live. IR-9083 back to Draft.
+
+## 2026-11-26 — Repeating error toast, attachment errors, longer SAP waits, console logs removed
+
+- Fix: a toast raised from an `effect()` came back every 6s for as long as the error stayed set. `NotificationService.show()` now runs untracked; regression test added to its spec.
+- Submit with an unreadable attachment now names the file and says what to do (IR and WLDA, `wwell-attachment-error.util.ts`). WLDA submit no longer shows "Unexpected error" for HTTP failures.
+- Waits: SAP recall confirmation 180s (checked every 3s; before, it gave up after about 18s), each status read or write 120s. Both are in `wwell-sap-progress.config.ts`. Loader hint now says it can take a few minutes.
+- Running out of time shows a warning, not an error. A later read that reports Recalled now returns the IR or letter to Draft.
+- Removed all `console.log` calls outside specs.
+- Verified: 620 of 621 tests pass (the failure is the sidebar nav-order spec, which does not list WLDA; not changed here), types, lint, build. Live: missing attachment (IR; WLDA with stubbed 404), toast shown once, IR recall held unconfirmed for the full 180s (stubbed status) then Refresh reset it to Draft, WLDA submit, refresh, recall, reopen. Temporary letters 20-22 deleted, IR-9083 back to Draft. Not tested against real SAP; the status read/write timeout was not run to expiry.
+
+## 2026-11-26 — SAP recall runs in the backend; only the recalled record is locked (IR and WLDA)
+
+- Design: `docs/superpowers/specs/2026-11-26-background-recall-design.md`.
+- Backend (`recall` package): `POST .../recall` answers 202 once SAP accepts and saves "Recall Pending"; a virtual thread checks every 3s for 3 min, a sweep every 30s covers the rest and restarts. Pending records get 409 on edit, delete and status writes. New `GET .../integrated-requirements/{irSeq}/sap-workflow`. Existing procedures only, no new dependency.
+- Settings `planning.sap.*` added to `application.properties` (not tracked by git, so each environment needs `planning.sap.base-url` or `SAP_SERVICE_URL`). Local `agwa-stack/docker-compose.yml` sets it.
+- Angular: recall no longer shows the blocking loader. `WwellRecallTrackerService` follows pending recalls from any screen. "Recall Pending" is excluded from the recall/rejected text checks (it would otherwise count as recalled). "Recall and Edit" is now "Recall"; edit once it is Draft.
+- Verified: backend 121 tests; 47 end-to-end API checks against local Oracle with a controllable SAP stand-in (refusal, 500, slow, unconfirmed, approved/rejected, double click, 20 at once, restart while pending); frontend 649 of 650 (the old sidebar nav-order spec); types, lint, build. Live: IR and WLDA recall while moving around, toast from another screen, reload while pending, refused retry, dark mode, plus submit, refresh and reopen against the mock. Test letters deleted; header status columns match the starting snapshot. Not tested against real SAP.
+
+## 2026-11-27 — Recall switched to Angular only
+
+- Removed the backend recall (package, endpoints, 409 locks, SAP settings, compose `SAP_SERVICE_URL`). New-IR-Draft change kept.
+- `shared/wwell-recall.service.ts` replaces the tracker: save `Recall Pending` → browser calls SAP `DELETE /recall` → follow SAP → save result. Re-reads the record before every save.
+- `SapService.recall` restored. No backend API or stored procedure change; recall UI unchanged.
+- Tests: backend 82/82 (clean copy); Angular 671/672 (old sidebar nav-order test); lint and build pass. Live IR + WLDA: slow confirm across modules, reload resume, refusal, refused retry, 503, unreachable SAP, stale screen, resubmitted-while-pending, two at once, approval beats recall, real mock. Not tested on real SAP.
+- Seen, not changed: theme toggle logs NG0101 (`wwell-theme.service.ts` calls `appRef.tick()`).
+
+- Fixed the theme-toggle NG0101: the view-transition callback runs outside Angular, so its `appRef.tick()` re-entered through an effect's zone exit. Now wrapped in `zone.run` (`wwell-theme.service.ts`), with a test that reproduced it. Verified live on Home, IR, WLDA and legacy layout.

@@ -1,3 +1,4 @@
+import { ErrorHandler, NgZone } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { WwellThemeService } from './wwell-theme.service';
@@ -174,6 +175,28 @@ describe('WwellThemeService theme switch', () => {
 
     // Written synchronously rather than left to the effect, which would land after the snapshot is taken
     // and pop in once the fade was over.
+    expect(root.getAttribute(THEME_ATTRIBUTE)).toBe('dark');
+  });
+
+  it('updates the screen without a recursive tick when the browser calls back outside Angular', () => {
+    // The browser runs the view-transition callback outside Angular's zone. A tick() started there lets an effect's
+    // zone exit trigger a second tick() inside the first (NG0101).
+    const errors: unknown[] = [];
+    TestBed.configureTestingModule({
+      providers: [{ provide: ErrorHandler, useValue: { handleError: (error: unknown) => errors.push(error) } }],
+      rethrowApplicationErrors: false,
+    });
+    const zone = TestBed.inject(NgZone);
+    startViewTransition.mockImplementation((update: () => void) => {
+      zone.runOutsideAngular(update);
+      return { finished: Promise.resolve(), ready: Promise.resolve(), updateCallbackDone: Promise.resolve() };
+    });
+    const service = zone.run(() => TestBed.inject(WwellThemeService));
+    TestBed.tick();
+
+    zone.runOutsideAngular(() => service.toggle());
+
+    expect(errors.map(String)).toEqual([]);
     expect(root.getAttribute(THEME_ATTRIBUTE)).toBe('dark');
   });
 

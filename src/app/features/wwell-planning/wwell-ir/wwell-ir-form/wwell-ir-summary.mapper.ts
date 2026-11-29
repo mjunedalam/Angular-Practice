@@ -9,6 +9,9 @@ import { WWELL_IR_SAP_WF_STATUS_DRAFT } from '../wwell-ir-sap.config';
  */
 export function mapIrHeaderSummaryToIntegratedRequirement(row: IrHeaderSummary): IntegratedRequirement {
   const code = `IR-${row.irSeq}`;
+  const savedStatus = row.sapWfStatus?.trim() ?? '';
+  // No workflow id with no status (legacy records) or "Draft" means never submitted, whatever publish_flg says.
+  const isDraft = row.sapWfId == null && (savedStatus === '' || /^draft$/i.test(savedStatus));
 
   return {
     id: code,
@@ -21,10 +24,8 @@ export function mapIrHeaderSummaryToIntegratedRequirement(row: IrHeaderSummary):
     // in that package), so they stay null for every record created/edited through this app — a
     // fallback to today would misreport "updated today" for records nobody touched. null is honest.
     updatedDate: (row.epLtDataModDt ?? row.epCrDataDt)?.slice(0, 10) ?? null,
-    // publish_flg is the only status-shaped signal this table carries — collapses the domain
-    // model's finer-grained statuses (draft/in-progress/submit-for-review/in-review) into one.
-    // A header stamped Draft with no workflow was reopened for editing, whatever publish_flg still says.
-    status: row.publishFlg === 'Y' && !(row.sapWfId == null && /^draft$/i.test(row.sapWfStatus?.trim() ?? '')) ? 'approved' : 'in-progress',
+    // Otherwise publish_flg tells approved apart; the finer-grained statuses collapse into 'in-progress'.
+    status: isDraft ? 'draft' : row.publishFlg === 'Y' ? 'approved' : 'in-progress',
     requestReference: {
       // prewap_seq/ltr_no are real exad_gwd_ir_header columns (unlike wellName/coordinates/etc.
       // below) — read straight off the list row so a record's "Link to Request" is known
@@ -72,8 +73,7 @@ export function mapIrHeaderSummaryToIntegratedRequirement(row: IrHeaderSummary):
     // Straight off exad_gwd_ir_header: lets the list file each record under Active / In Progress / Rejected / Approved
     // (and show SAP's own status text) without opening it first.
     sapWfId: row.sapWfId ?? null,
-    // Never submitted (no workflow id) means Draft, whether or not the column was ever stamped.
-    sapWfStatusText: row.sapWfStatus?.trim() || (row.sapWfId == null ? WWELL_IR_SAP_WF_STATUS_DRAFT : null),
+    sapWfStatusText: savedStatus || (isDraft ? WWELL_IR_SAP_WF_STATUS_DRAFT : null),
   };
 }
 

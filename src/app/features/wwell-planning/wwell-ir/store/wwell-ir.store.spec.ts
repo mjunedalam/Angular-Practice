@@ -1,7 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { environment } from '@env/environment';
 import { HttpErrorResponse } from '@angular/common/http';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
+import { NotificationService } from 'src/app/shared/components/notification/notification.service';
+import { WWELL_RECALL_POLL_MS } from '../../shared/wwell-sap-progress.config';
 import { CreateIntegratedRequirementPayload, IntegratedRequirement } from '@models/wwell-planning/integrated-requirement.model';
 import { WWELL_SAVE_DELAY_MS } from '@models/wwell-planning/wwell-planning-loading.constants';
 import { SapService } from '@services/sap/sap.service';
@@ -12,8 +14,6 @@ import { WwellIrBulkSavePayload } from '../wwell-ir-form/wwell-ir-payload.model'
 import {
   WWELL_IR_SAP_PROCESS_ID,
   buildSapWorkflowTitle,
-  WWELL_IR_SAP_RECALL_POLL_MAX_ATTEMPTS,
-  WWELL_IR_SAP_RECALL_POLL_MS,
   WWELL_IR_SAP_SCENARIO_ID,
   WWELL_IR_SAP_WF_STATUS_IN_PROGRESS,
 } from '../wwell-ir-sap.config';
@@ -35,8 +35,8 @@ const serviceMock = {
 
 const sapServiceMock = {
   trigger: jest.fn(),
-  getWorkflowStatus: jest.fn(),
   recall: jest.fn(),
+  getWorkflowStatus: jest.fn(),
 };
 
 const s3ServiceMock = {
@@ -525,44 +525,31 @@ describe('WwellIrStore - submitIrForReview', () => {
   });
 });
 
-describe('WwellIrStore - recallIr', () => {
+describe('WwellIrStore - recall in the background', () => {
   let store: InstanceType<typeof WwellIrStore>;
-
-  // Real DELETE /recall response shape confirmed live: a bare acknowledgement, not a workflow-status
-  // payload — SAP's own current status/chain only ever comes from a separate GET /display call.
-  const recallAck = { message: 'Request 11054 recalled successfully' };
-
-  const recalledWorkflowStatus = {
-    header: {
-      process_name: 'Geological Operations',
-      initiator_id: 'ALAMMX10',
-      requester_id: 'ALAMMX10',
-      date_initiated: '2026-09-16',
-      time_initiated: '08:28:57',
-      wf_status: 'RCAL',
-      wf_status_text: 'Recalled',
-    },
-    remarks: [{ remark_by: 'ALAMMX10', remarks: '***** by Mohammad Juned Alam ( EASD-BATCH )' }],
+  let notify: NotificationService;
+  /** A stand-in for the IR header rows. */
+  let rows: IntegratedRequirement[];
+  const submitted = (irSeq: number, extra: Partial<IntegratedRequirement> = {}) =>
+    buildIntegratedRequirement({ id: `ir-${irSeq}`, status: 'in-progress', irSeq, code: `IR-${irSeq}`, sapWfId: 6, sapWfStatusText: 'In Process', ...extra });
+  const sapStatus = (text: string) => ({
+    header: { process_name: 'x', initiator_id: 'a', requester_id: 'a', date_initiated: '2026-09-16', time_initiated: '08:28:57', wf_status: 'S', wf_status_text: text },
+    remarks: [],
     reject_remarks: [],
-    approval_chain: [
-      {
-        level: '01',
-        received_date: '2026-09-16',
-        received_time: '08:29:01',
-        approver_network_id: null,
-        approver_name: 'Mohammad Juned Alam',
-        approver_title: 'Initiator',
-        approver_category: 'Reviewer',
-        response_date: '0000-00-00',
-        response_time: '00:00:00',
-        response: null,
-      },
-    ],
-  };
+    approval_chain: [],
+  });
+  const row = (irSeq: number) => rows.find(item => item.irSeq === irSeq);
 
   beforeEach(() => {
     jest.clearAllMocks();
-    authStoreMock.networkId.mockReturnValue('junedalam');
+    jest.useFakeTimers();
+    serviceMock.getIrs.mockImplementation(() => of(rows));
+    serviceMock.updateIrSapWorkflow.mockImplementation((irSeq: number, sapWfId: number | null, sapWfStatusText: string) => {
+      rows = rows.map(item => (item.irSeq === irSeq ? { ...item, sapWfId, sapWfStatusText } : item));
+      return of(undefined);
+    });
+    sapServiceMock.recall.mockReturnValue(of({ message: 'ok' }));
+    sapServiceMock.getWorkflowStatus.mockReturnValue(of(sapStatus('In Process')));
     TestBed.configureTestingModule({
       providers: [
         WwellIrStore,
@@ -574,128 +561,155 @@ describe('WwellIrStore - recallIr', () => {
       ],
     });
     store = TestBed.inject(WwellIrStore);
+    notify = TestBed.inject(NotificationService);
+    jest.spyOn(notify, 'info');
+    jest.spyOn(notify, 'warn');
+    jest.spyOn(notify, 'error');
   });
 
-  /** Seeds `irs` through the store's own public read path, so the status assertions below run
-   *  against a record the store actually holds rather than a detached object. */
-  function seedIrs(ir: IntegratedRequirement): void {
-    serviceMock.getIrs.mockReturnValue(of([ir]));
+  afterEach(() => jest.useRealTimers());
+
+  const seed = (...irs: IntegratedRequirement[]) => {
+    rows = irs;
     store.loadIrs();
-  }
+  };
 
-  it('calls SAP recall under the existing workflow id, then fetches the real status and chain via a follow-up GET', async () => {
-    const ir = buildIntegratedRequirement({ status: 'submit-for-review', irSeq: 9001, sapWfId: 6, sapWfStatusText: WWELL_IR_SAP_WF_STATUS_IN_PROGRESS });
-    seedIrs(ir);
-    sapServiceMock.recall.mockReturnValue(of(recallAck));
-    sapServiceMock.getWorkflowStatus.mockReturnValue(of(recalledWorkflowStatus));
-    serviceMock.updateIrSapWorkflow.mockReturnValue(of(undefined));
+  it('calls SAP from the browser without blocking the screen, and locks the IR while SAP answers', () => {
+    const request = new Subject<{ message: string }>();
+    sapServiceMock.recall.mockReturnValue(request);
+    seed(submitted(9001));
 
-    jest.useFakeTimers();
-    store.recallIr(ir);
-    jest.advanceTimersByTime(WWELL_IR_SAP_RECALL_POLL_MS);
-    jest.useRealTimers();
+    store.recallIr(store.irs()[0]);
 
-    expect(sapServiceMock.recall).toHaveBeenCalledWith(WWELL_IR_SAP_PROCESS_ID, 6, 'junedalam');
-    // The recall response is a bare ack with no status of its own — the real status/chain only ever
-    // comes from a separate GET /display call, made under the same existing workflow id.
-    expect(sapServiceMock.getWorkflowStatus).toHaveBeenCalledWith(WWELL_IR_SAP_PROCESS_ID, 6);
-    // A recalled workflow is gone for good, so once SAP confirms it the IR is reset to an unsubmitted Draft:
-    // workflow id cleared, status "Draft" written to the header, approval chain dropped.
-    expect(serviceMock.updateIrSapWorkflow).toHaveBeenCalledWith(9001, null, 'Draft');
-    expect(store.irs()[0].sapWfId).toBeNull();
-    expect(store.irs()[0].sapWfStatusText).toBe('Draft');
-    expect(store.irs()[0].chain).toEqual([]);
-    expect(store.recallingIr()).toBe(false);
-    expect(store.sapRecallError()).toBeNull();
+    expect(sapServiceMock.recall).toHaveBeenCalledWith(expect.any(String), 6, 'junedalam');
+    expect(store.recallRequestingIds()).toEqual([9001]);
+    expect(store.sapProgress()).toBeNull();
+    expect(row(9001)?.sapWfStatusText).toBe('Recall Pending');
+    expect(store.irs()[0].sapWfStatusText).toBe('Recall Pending');
+
+    request.next({ message: 'ok' });
+    request.complete();
+
+    expect(store.recallRequestingIds()).toEqual([]);
+    expect(store.irs()[0]).toMatchObject({ sapWfId: 6, sapWfStatusText: 'Recall Pending' });
   });
 
-  it('refuses to recall an IR with no SAP workflow, without calling SAP', async () => {
-    const ir = buildIntegratedRequirement({ status: 'in-progress', irSeq: 9001, sapWfId: null });
+  it('lets a second IR be recalled while the first is still waiting', () => {
+    sapServiceMock.recall.mockReturnValue(new Subject());
+    seed(submitted(9001), submitted(9002));
 
-    store.recallIr(ir);
+    store.recallIr(store.irs()[0]);
+    store.recallIr(store.irs()[1]);
+
+    expect(store.recallRequestingIds()).toEqual([9001, 9002]);
+    expect(sapServiceMock.recall).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a second click on the same IR while its request is out', () => {
+    sapServiceMock.recall.mockReturnValue(new Subject());
+    seed(submitted(9001));
+
+    store.recallIr(store.irs()[0]);
+    store.recallIr(store.irs()[0]);
+
+    expect(sapServiceMock.recall).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves Draft and tells the user once SAP confirms', () => {
+    seed(submitted(9001));
+    store.recallIr(store.irs()[0]);
+    sapServiceMock.getWorkflowStatus.mockReturnValue(of(sapStatus('Recalled')));
+
+    jest.advanceTimersByTime(WWELL_RECALL_POLL_MS);
+
+    expect(row(9001)).toMatchObject({ sapWfId: null, sapWfStatusText: 'Draft' });
+    expect(store.irs()[0]).toMatchObject({ status: 'draft', sapWfId: null, sapWfStatusText: 'Draft', chain: [] });
+    expect(notify.info).toHaveBeenCalledWith('IR-9001 recalled and returned to Draft.');
+  });
+
+  it('saves the real outcome when SAP approved it instead', () => {
+    seed(submitted(9001));
+    store.recallIr(store.irs()[0]);
+    sapServiceMock.getWorkflowStatus.mockReturnValue(of(sapStatus('Approved')));
+
+    jest.advanceTimersByTime(WWELL_RECALL_POLL_MS);
+
+    expect(row(9001)).toMatchObject({ sapWfId: 6, sapWfStatusText: 'Approved' });
+    expect(store.irs()[0]).toMatchObject({ sapWfId: 6, sapWfStatusText: 'Approved' });
+    expect(notify.warn).toHaveBeenCalledWith('IR-9001 was not recalled: its approval is now "Approved".');
+  });
+
+  it('resumes IRs that are already pending when the list loads', () => {
+    sapServiceMock.getWorkflowStatus.mockReturnValue(of(sapStatus('Recalled')));
+
+    seed(submitted(9001, { sapWfStatusText: 'Recall Pending' }));
+    jest.advanceTimersByTime(WWELL_RECALL_POLL_MS);
+
+    expect(sapServiceMock.recall).not.toHaveBeenCalled();
+    expect(store.irs()[0]).toMatchObject({ sapWfId: null, sapWfStatusText: 'Draft' });
+  });
+
+  it('shows SAP\'s reason when it refuses, restores the status and unlocks the IR', () => {
+    sapServiceMock.recall.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 422, error: { detail: [{ msg: 'Workflow cannot be recalled at this step' }] } })),
+    );
+    seed(submitted(9001));
+
+    store.recallIr(store.irs()[0]);
+
+    expect(notify.error).toHaveBeenCalledWith('Recalling IR-9001 failed: Workflow cannot be recalled at this step');
+    expect(store.recallRequestingIds()).toEqual([]);
+    expect(row(9001)?.sapWfStatusText).toBe('In Process');
+    expect(store.irs()[0].sapWfStatusText).toBe('In Process');
+  });
+
+  it('does not recall an IR that was resubmitted since the list loaded', () => {
+    seed(submitted(9001));
+    const stale = store.irs()[0];
+    rows = [submitted(9001, { sapWfId: 9 })];
+
+    store.recallIr(stale);
+
+    expect(sapServiceMock.recall).not.toHaveBeenCalled();
+    expect(serviceMock.updateIrSapWorkflow).not.toHaveBeenCalled();
+    expect(store.irs()[0].sapWfId).toBe(9);
+  });
+
+  it('refuses to recall an IR with no SAP workflow', () => {
+    seed(submitted(9001, { sapWfId: null, sapWfStatusText: 'Draft' }));
+
+    store.recallIr(store.irs()[0]);
 
     expect(sapServiceMock.recall).not.toHaveBeenCalled();
     expect(store.sapRecallError()).toContain('has not been submitted for review');
-    expect(store.recallingIr()).toBe(false);
   });
 
-  it('does not touch the IR header at all when the SAP recall itself fails', async () => {
-    const ir = buildIntegratedRequirement({ status: 'submit-for-review', irSeq: 9001, sapWfId: 6, sapWfStatusText: WWELL_IR_SAP_WF_STATUS_IN_PROGRESS });
-    seedIrs(ir);
-    sapServiceMock.recall.mockReturnValue(throwError(() => new Error('SAP unreachable')));
+  it('never writes SAP\'s status over a pending recall', () => {
+    seed(submitted(9001, { sapWfStatusText: 'Recall Pending' }));
 
-    store.recallIr(ir);
+    store.refreshIrApprovalStatus(9001, 6);
 
-    expect(sapServiceMock.getWorkflowStatus).not.toHaveBeenCalled();
-    expect(store.irs()[0].sapWfStatusText).toBe(WWELL_IR_SAP_WF_STATUS_IN_PROGRESS);
-    expect(store.sapRecallError()).toBe('SAP unreachable');
-    expect(store.recallingIr()).toBe(false);
+    expect(serviceMock.updateIrSapWorkflow).not.toHaveBeenCalled();
+    expect(store.irs()[0].sapWfStatusText).toBe('Recall Pending');
   });
 
-  it('reports a distinct error, and leaves the record\'s status untouched, when the follow-up status fetch fails', async () => {
-    const ir = buildIntegratedRequirement({ status: 'submit-for-review', irSeq: 9001, sapWfId: 6, sapWfStatusText: WWELL_IR_SAP_WF_STATUS_IN_PROGRESS });
-    seedIrs(ir);
-    sapServiceMock.recall.mockReturnValue(of(recallAck));
-    // A non-Error rejection so `sapErrorMessage` falls through to the caller's own fallback text
-    // instead of an `.message` it happens to carry — isolates this assertion to the fallback path.
-    sapServiceMock.getWorkflowStatus.mockReturnValue(throwError(() => ({})));
+  it('keeps the pending text when the letter download reads SAP', async () => {
+    seed(submitted(9001, { sapWfStatusText: 'Recall Pending' }));
 
-    jest.useFakeTimers();
-    store.recallIr(ir);
-    jest.advanceTimersByTime(WWELL_IR_SAP_RECALL_POLL_MS * WWELL_IR_SAP_RECALL_POLL_MAX_ATTEMPTS);
-    jest.useRealTimers();
+    const fresh = await store.syncApprovalStatus(store.irs()[0]);
 
-    expect(store.irs()[0].sapWfStatusText).toBe(WWELL_IR_SAP_WF_STATUS_IN_PROGRESS);
-    expect(store.sapRecallError()).toBe('Workflow recalled, but failed to refresh its latest status');
-    expect(store.recallingIr()).toBe(false);
+    expect(fresh.sapWfStatusText).toBe('Recall Pending');
+    expect(store.irs()[0].sapWfStatusText).toBe('Recall Pending');
   });
-});
 
-describe('WwellIrStore - recallIr polling', () => {
-  it('keeps polling until SAP reports Recalled, showing each status read, then stops and clears the spinner', async () => {
-    jest.clearAllMocks();
-    authStoreMock.networkId.mockReturnValue('junedalam');
-    TestBed.configureTestingModule({
-      providers: [
-        WwellIrStore,
-        { provide: WwellIrService, useValue: serviceMock },
-        { provide: SapService, useValue: sapServiceMock },
-        { provide: S3Service, useValue: s3ServiceMock },
-        { provide: WwellIrLetterPdfService, useValue: letterPdfMock },
-        { provide: AuthStore, useValue: authStoreMock },
-      ],
-    });
-    const store = TestBed.inject(WwellIrStore);
-    const ir = buildIntegratedRequirement({ status: 'submit-for-review', irSeq: 9001, sapWfId: 6, sapWfStatusText: WWELL_IR_SAP_WF_STATUS_IN_PROGRESS });
-    serviceMock.getIrs.mockReturnValue(of([ir]));
-    store.loadIrs();
-    const statusWith = (text: string) => ({
-      header: { process_name: 'x', initiator_id: 'a', requester_id: 'a', date_initiated: '2026-09-16', time_initiated: '08:28:57', wf_status: 'S', wf_status_text: text },
-      remarks: [],
-      reject_remarks: [],
-      approval_chain: [],
-    });
-    sapServiceMock.recall.mockReturnValue(of({ message: 'ok' }));
-    serviceMock.updateIrSapWorkflow.mockReturnValue(of(undefined));
-    sapServiceMock.getWorkflowStatus
-      .mockReturnValueOnce(of(statusWith('In Progress')))
-      .mockReturnValueOnce(of(statusWith('In Progress')))
-      .mockReturnValue(of(statusWith('Recalled')));
+  it('refuses to submit or reopen a pending IR', () => {
+    seed(submitted(9001, { sapWfStatusText: 'Recall Pending' }));
 
-    jest.useFakeTimers();
-    store.recallIr(ir);
-    jest.advanceTimersByTime(WWELL_IR_SAP_RECALL_POLL_MS);
-    expect(store.recallingIr()).toBe(true);
-    expect(store.irs()[0].sapWfStatusText).toBe('In Progress');
-    jest.advanceTimersByTime(WWELL_IR_SAP_RECALL_POLL_MS * 2);
-    jest.useRealTimers();
+    store.submitIrForReview(store.irs()[0]);
+    store.reopenIr(store.irs()[0]);
 
-    // Once SAP confirms the recall the IR goes back to being an unsubmitted Draft.
-    expect(serviceMock.updateIrSapWorkflow).toHaveBeenCalledWith(9001, null, 'Draft');
-    expect(store.irs()[0].sapWfStatusText).toBe('Draft');
-    expect(store.irs()[0].sapWfId).toBeNull();
-    expect(store.recallingIr()).toBe(false);
-    expect(sapServiceMock.getWorkflowStatus).toHaveBeenCalledTimes(3);
+    expect(serviceMock.getNextSapWorkflowSeq).not.toHaveBeenCalled();
+    expect(serviceMock.updateIrSapWorkflow).not.toHaveBeenCalled();
   });
 });
 

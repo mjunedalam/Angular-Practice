@@ -27,11 +27,12 @@ export interface WwellIrStoreState {
   readonly gwdOpsMembersLoading: boolean;
   readonly creatingIr: boolean;
   readonly updatingIrStatus: boolean;
-  /** Recalling an already-submitted IR's SAP workflow — its own flag rather than reusing
-   *  `updatingIrStatus`, since "Submit for Review" and "Recall" are mutually exclusive actions on
-   *  the same record (see WwellIrEditorComponent.canSubmitForReview / canRecallIr) and each should
-   *  only ever spin its own button. */
-  readonly recallingIr: boolean;
+  /** IRs whose recall request is out. Pending ones are known from their status instead. */
+  readonly recallRequestingIds: readonly number[];
+  /** The current step of a running SAP workflow action; the page is blocked while it is set. */
+  readonly sapProgress: string | null;
+  /** SAP or a status save is taking longer than the app waits: a warning for the user, not a failure. */
+  readonly sapNotice: string | null;
   /** Deleting a whole IR (header + cascaded casing/tops/hydrogeology/water) by ir_seq. */
   readonly deletingIr: boolean;
   /** Fetching one IR's full detail by ir_seq (casing/tops/hydrogeology) after a list selection. */
@@ -101,7 +102,9 @@ export const initialWwellIrState: WwellIrStoreState = {
   gwdOpsMembersLoading: false,
   creatingIr: false,
   updatingIrStatus: false,
-  recallingIr: false,
+  recallRequestingIds: [],
+  sapProgress: null,
+  sapNotice: null,
   deletingIr: false,
   irDetailLoading: false,
   irApprovalTimelineLoading: false,

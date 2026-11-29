@@ -87,6 +87,7 @@ export const routes: Routes = [
       {
         path: 'wlda',
         providers: [WldaStore],
+        canDeactivate: [unsavedChangesGuard],
         loadComponent: () =>
           import('./features/wwell-planning/wlda/wlda.component').then(m => m.WldaComponent),
       },

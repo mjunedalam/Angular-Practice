@@ -21,6 +21,7 @@ import { WwellIrStore } from '../store/wwell-ir.store';
 import { WwellIrViewDetailsComponent } from './wwell-ir-view-details/wwell-ir-view-details.component';
 import { WwellIrViewLetterComponent } from './wwell-ir-view-letter/wwell-ir-view-letter.component';
 import { WwellIrViewWellDesignComponent } from './wwell-ir-view-well-design/wwell-ir-view-well-design.component';
+import { isWwellRecallPending } from '../../shared/wwell-sap-progress.config';
 
 type PdfStage = 'status' | 'diagram' | 'letter' | 'attachments' | 'ready';
 
@@ -118,7 +119,13 @@ export class WwellIrViewComponent {
   private readonly notify = inject(NotificationService);
   private readonly letterPdf = inject(WwellIrLetterPdfService);
   private readonly irStore = inject(WwellIrStore);
-  protected readonly isRecalling = this.irStore.recallingIr;
+  /** This record's recall request is out. */
+  protected readonly isRecalling = computed(() => {
+    const irSeq = this.ir().irSeq;
+    return irSeq != null && this.irStore.recallRequestingIds().includes(irSeq);
+  });
+  /** SAP accepted the recall but has not confirmed it; Recall then offers to send it again. */
+  protected readonly isRecallPending = computed(() => isWwellRecallPending(this.ir().sapWfStatusText));
   private readonly emailStore = inject(EmailStore);
   private readonly emailService = inject(EmailService);
   private readonly authStore = inject(AuthStore);

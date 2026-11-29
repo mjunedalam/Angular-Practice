@@ -1,3 +1,5 @@
+import { Component, effect, inject, signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { NotificationService } from './notification.service';
 
 describe('NotificationService', () => {
@@ -45,5 +47,26 @@ describe('NotificationService', () => {
   it('setDefaultDuration enforces minimum of 1000', () => {
     service.setDefaultDuration(50);
     expect(service.defaultDurationMs()).toBe(1000);
+  });
+});
+
+@Component({ template: '' })
+class HostComponent {
+  readonly message = signal<string | null>('boom');
+  private readonly notify = inject(NotificationService);
+  constructor() {
+    effect(() => { const m = this.message(); if (m) this.notify.error(m); });
+  }
+}
+
+describe('notification raised from an effect', () => {
+  it('does not come back after it is dismissed', () => {
+    const fixture = TestBed.createComponent(HostComponent);
+    const service = TestBed.inject(NotificationService);
+    fixture.detectChanges();
+    service.dismiss(service.notifications()[0].id);
+    fixture.detectChanges();
+    TestBed.flushEffects();
+    expect(service.notifications()).toEqual([]);
   });
 });

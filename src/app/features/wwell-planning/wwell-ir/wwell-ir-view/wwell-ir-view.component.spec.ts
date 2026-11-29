@@ -16,6 +16,8 @@ import { WwellIrViewDetailsComponent } from './wwell-ir-view-details/wwell-ir-vi
 import { WwellIrViewLetterComponent } from './wwell-ir-view-letter/wwell-ir-view-letter.component';
 import { WwellIrViewWellDesignComponent } from './wwell-ir-view-well-design/wwell-ir-view-well-design.component';
 
+const recallRequestingIdsSignal = signal<readonly number[]>([]);
+
 const emailStoreStub = {
   isSending: signal(false),
   isSent: signal(false),
@@ -28,7 +30,7 @@ const emailProviders = [
   { provide: EmailStore, useValue: emailStoreStub },
   { provide: EmailService, useValue: { buildIrApprovedEmailRequest: jest.fn() } },
   { provide: AuthStore, useValue: { userEmail: signal('user@aramco.com') } },
-  { provide: WwellIrStore, useValue: { recallingIr: signal(false), syncApprovalStatus: jest.fn(async (ir: IntegratedRequirement) => ir) } },
+  { provide: WwellIrStore, useValue: { recallRequestingIds: recallRequestingIdsSignal, syncApprovalStatus: jest.fn(async (ir: IntegratedRequirement) => ir) } },
 ];
 
 /** The header's `sectionProgress` walks every rail section through wwellIrTimelineStepStatus, so
@@ -470,5 +472,64 @@ describe('WwellIrViewComponent — letter attachment merge', () => {
     await waitUntilCalled(clickSpy);
 
     expect(clickSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('WwellIrViewComponent — recall in the background', () => {
+  let fixture: ComponentFixture<HostComponent>;
+
+  const headerButton = (label: string) =>
+    Array.from(fixture.nativeElement.querySelectorAll('.irv__header-actions button') as NodeListOf<HTMLButtonElement>).find(button =>
+      button.textContent?.includes(label),
+    );
+  const render = (overrides: Partial<IntegratedRequirement>) => {
+    fixture.componentInstance.ir.set(buildIr({ status: 'in-progress', sapWfId: 6, sapWfStatusText: 'In Process', ...overrides }));
+    fixture.detectChanges();
+  };
+
+  beforeEach(async () => {
+    recallRequestingIdsSignal.set([]);
+    TestBed.configureTestingModule({
+      imports: [HostComponent, NoopAnimationsModule],
+      providers: [{ provide: WwellIrService, useValue: {} }, { provide: S3Service, useValue: {} }, ...emailProviders],
+    });
+    TestBed.overrideComponent(WwellIrViewComponent, {
+      remove: { imports: [WwellIrViewDetailsComponent, WwellIrViewWellDesignComponent, WwellIrViewLetterComponent] },
+      add: { imports: [DetailsStub, WellDesignStub, LetterStub] },
+    });
+    await TestBed.compileComponents();
+    fixture = TestBed.createComponent(HostComponent);
+  });
+
+  it('offers Recall and Edit while the approval is running', () => {
+    render({});
+
+    expect(headerButton('Recall')?.disabled).toBe(false);
+    expect(headerButton('Edit')?.disabled).toBe(false);
+    expect(fixture.nativeElement.querySelector('.irv__recall-note')).toBeNull();
+  });
+
+  it('locks the record while its recall request is out', () => {
+    recallRequestingIdsSignal.set([9001]);
+    render({});
+
+    expect(headerButton('Recalling…')?.disabled).toBe(true);
+    expect(headerButton('Edit')?.disabled).toBe(true);
+  });
+
+  it('does not lock this record for another record\'s recall', () => {
+    recallRequestingIdsSignal.set([9002]);
+    render({});
+
+    expect(headerButton('Recall')?.disabled).toBe(false);
+    expect(headerButton('Edit')?.disabled).toBe(false);
+  });
+
+  it('explains a pending recall, keeps Edit locked and offers to send it again', () => {
+    render({ sapWfStatusText: 'Recall Pending' });
+
+    expect(headerButton('Retry recall')?.disabled).toBe(false);
+    expect(headerButton('Edit')?.disabled).toBe(true);
+    expect(fixture.nativeElement.querySelector('.irv__recall-note')?.textContent).toContain('Waiting for SAP to confirm the recall');
   });
 });

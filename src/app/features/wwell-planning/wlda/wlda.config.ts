@@ -44,7 +44,3 @@ export const WLDA_SAP_WF_STATUS_APPROVED = 'APPROVED';
 export function buildWldaSapWorkflowTitle(code: string, wellName: string, isProduction: boolean): string {
   return `[${isProduction ? '' : 'TEST-'}${code}] WLDA for ${wellName}`;
 }
-
-/** SAP applies a recall asynchronously, so the store polls GET /display until it reports Recalled (same numbers as the IR). */
-export const WLDA_SAP_RECALL_POLL_MS = 1500;
-export const WLDA_SAP_RECALL_POLL_MAX_ATTEMPTS = 12;

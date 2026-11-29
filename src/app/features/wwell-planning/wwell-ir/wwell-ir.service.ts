@@ -61,9 +61,9 @@ export class WwellIrService {
     return `${serverUrl}/planning/api/v1`;
   }
 
-  getIrs(): Observable<IntegratedRequirement[]> {
+  getIrs(context?: HttpContext): Observable<IntegratedRequirement[]> {
     return this.http
-      .get<ApiResponse<IrHeaderSummary>>(`${this.apiUrl}/integrated-requirements`)
+      .get<ApiResponse<IrHeaderSummary>>(`${this.apiUrl}/integrated-requirements`, { context })
       .pipe(map(res => mapIrHeaderSummariesToIntegratedRequirements(res.data)));
   }
 
@@ -256,9 +256,9 @@ export class WwellIrService {
    * failure here is a real, visible error (WwellIrStore's sapTriggerError), not a silently
    * swallowed one, since it would otherwise mask the header never actually getting stamped.
    */
-  updateIrSapWorkflow(irSeq: number, wfId: number | null, wfStatus: string): Observable<void> {
+  updateIrSapWorkflow(irSeq: number, wfId: number | null, wfStatus: string, context?: HttpContext): Observable<void> {
     return this.http
-      .patch<ApiResponse<never>>(`${this.apiUrl}/integrated-requirements/${irSeq}/sap-workflow`, { wfId, wfStatus })
+      .patch<ApiResponse<never>>(`${this.apiUrl}/integrated-requirements/${irSeq}/sap-workflow`, { wfId, wfStatus }, { context })
       .pipe(map(() => undefined));
   }
 }
