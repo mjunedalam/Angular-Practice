@@ -392,6 +392,18 @@ export const WWELL_IR_FORM_SCHEMA: readonly WwellFormStepConfig[] = [
         ],
       },
       {
+        key: 'locationMapMinistry',
+        title: 'Location Map for Ministry',
+        fields: [
+          {
+            key: 'file',
+            label: 'Location Map for Ministry',
+            type: 'file',
+            placeholder: 'Click to attach file...',
+          },
+        ],
+      },
+      {
         key: 'initiationRequest',
         title: 'Initiation Request',
         fields: [
@@ -414,18 +426,6 @@ export const WWELL_IR_FORM_SCHEMA: readonly WwellFormStepConfig[] = [
             type: 'file',
             placeholder: 'Click to attach file...',
             validators: { required: true },
-          },
-        ],
-      },
-      {
-        key: 'locationMapMinistry',
-        title: 'Location Map for Ministry',
-        fields: [
-          {
-            key: 'file',
-            label: 'Location Map for Ministry',
-            type: 'file',
-            placeholder: 'Click to attach file...',
           },
         ],
       },

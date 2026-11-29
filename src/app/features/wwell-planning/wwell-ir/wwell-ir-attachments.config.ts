@@ -27,8 +27,16 @@ export const WWELL_IR_ATTACHMENT_SLOTS: readonly WwellIrAttachmentSlotConfig[] =
     hint: 'Site location map — appended to the letter as its own page.',
   },
   {
-    slot: 'initiation-request',
+    slot: 'location-map-ministry',
     number: '7.2',
+    label: 'Location Map for Ministry',
+    icon: 'public',
+    required: false,
+    hint: 'Optional — replaces the Location Map in the report downloaded for Ministry use. Not sent to SAP.',
+  },
+  {
+    slot: 'initiation-request',
+    number: '7.3',
     label: 'Initiation Request',
     icon: 'assignment',
     required: true,
@@ -36,19 +44,11 @@ export const WWELL_IR_ATTACHMENT_SLOTS: readonly WwellIrAttachmentSlotConfig[] =
   },
   {
     slot: 'wlda',
-    number: '7.3',
+    number: '7.4',
     label: 'Drilling Approval Letter',
     icon: 'verified',
     required: true,
     hint: 'WLDA document — appended to the letter after the initiation request and sent to SAP on submit.',
-  },
-  {
-    slot: 'location-map-ministry',
-    number: '7.4',
-    label: 'Location Map for Ministry',
-    icon: 'public',
-    required: false,
-    hint: 'Optional — replaces the Location Map in the report downloaded for Ministry use. Not sent to SAP.',
   },
 ];
 
