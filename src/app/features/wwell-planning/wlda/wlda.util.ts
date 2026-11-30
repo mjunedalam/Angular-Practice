@@ -10,7 +10,9 @@ import {
   WldaWorkflowRow,
 } from '@models/wwell-planning/wlda.model';
 import { ApprovalChainStep, ApprovalStepStatus } from '@models/wwell-planning/wwell-planning.model';
-import { WLDA_SAP_WF_STATUS_DRAFT } from './wlda.config';
+import { isSapWorkflowTerminal } from '../wwell-ir/wwell-ir.config';
+import { WWELL_STATUS_COLORS, WwellStatusMeta, wwellStatusMeta } from '../shared/wwell-status.config';
+import { WLDA_SAP_WF_STATUS_DRAFT, WLDA_STATUS_META } from './wlda.config';
 
 /** Column bounds of EXAD_AGWA_WLDA_LTR — checked here so a bad value is explained, not an ORA error. */
 export const WLDA_MAX_X_UTM = 999_999.99;
@@ -31,6 +33,7 @@ export const WLDA_EMPTY_DRAFT: WldaDraft = {
   wellType: '',
   totalDepth: '',
   cathodicProtection: false,
+  businessLine: 'BI 60',
   distribution: '',
   svXutmCord: '',
   svYutmCord: '',
@@ -149,12 +152,39 @@ function textOf(value: string | number | null | undefined): string {
   return value == null ? '' : String(value);
 }
 
+/** SAP's approval wording ("Approved", "Approved by …"); "Pending Approval", "Disapproved" and "Not Approved" are not. */
+export function isSapApprovalText(text: string): boolean {
+  return /\bapproved?\b/i.test(text) && !/\bnot\s+approve/i.test(text);
+}
+
+/** True when no step is left to approve. An empty chain means it isn't loaded, as for the IR. */
+export function isApprovalChainComplete(chain: readonly ApprovalChainStep[]): boolean {
+  return chain.every(step => step.status === 'approved');
+}
+
 export function statusOfLetter(letter: Pick<WldaLetter, 'sapWfStatus'>): WldaStatus {
   const text = letter.sapWfStatus?.trim().toUpperCase() ?? '';
   if (text === 'APPROVED') return 'approved';
   if (text === '' || text === 'DRAFT') return 'draft';
   if (/REJECT|CANCEL|RECALL(?!\s*PENDING)/.test(text)) return 'rejected';
+  if (isSapApprovalText(text)) return 'approved';
   return 'submitted';
+}
+
+/** The status badge: SAP's own text, coloured by what it means. As on the IR, "Approved" with a step still unfinished
+ *  stays amber. `chain` is empty for a letter whose steps haven't been read. */
+export function wldaBadgeMeta(letter: Pick<WldaLetter, 'sapWfStatus'>, chain: readonly ApprovalChainStep[] = []): WwellStatusMeta {
+  const category = statusOfLetter(letter);
+  const meta = WLDA_STATUS_META[category];
+  const sapText = letter.sapWfStatus?.trim();
+  if (category === 'draft' || !sapText) return meta;
+  if (category !== 'approved') return { ...meta, label: sapText };
+  return isApprovalChainComplete(chain) ? meta : wwellStatusMeta(sapText, WWELL_STATUS_COLORS.amber);
+}
+
+/** A workflow SAP hasn't closed yet: it must be recalled before the letter can be deleted. */
+export function hasLiveWldaWorkflow(letter: Pick<WldaLetter, 'sapWfId' | 'sapWfStatus'>): boolean {
+  return letter.sapWfId != null && !isSapWorkflowTerminal(letter.sapWfStatus);
 }
 
 /** A submitted or approved letter is read-only: editing it first resets it to Draft, with the user's consent, and it
@@ -269,7 +299,8 @@ export function viewOfLetter(
     code: wldaCode(letter.ltrId),
     wellName: '',
     cathodic: null,
-    status: statusOfLetter(letter),
+    // No APPROVED stamp while a step is unfinished.
+    status: statusOfLetter(letter) === 'approved' && !isApprovalChainComplete(chain) ? 'submitted' : statusOfLetter(letter),
     date: letter.sapWfAprvDt ?? letter.epCrDataDt,
     north: textOf(letter.svYutmCord),
     east: textOf(letter.svXutmCord),

@@ -228,3 +228,117 @@ describe('WldaStore - recall in the background', () => {
     expect(store.selectedLetter()).toMatchObject({ sapWfId: null, sapWfStatus: 'Draft' });
   });
 });
+
+describe('WldaStore - SAP flow aligned with the IR', () => {
+  const wlda = { getLetters: jest.fn(), getPrewaps: jest.fn(), getLetter: jest.fn(), updateLetter: jest.fn(), deleteLetter: jest.fn() };
+  const sap = { getWorkflowStatus: jest.fn(), trigger: jest.fn(), recall: jest.fn() };
+  const s3 = { search: jest.fn(), fetch: jest.fn(), store: jest.fn(), delete: jest.fn() };
+  const irService = { getNextSapWorkflowSeq: jest.fn() };
+  let rows: WldaLetter[];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    wlda.getPrewaps.mockReturnValue(of([]));
+    wlda.getLetters.mockImplementation(() => of(rows));
+    wlda.getLetter.mockImplementation((_prewapSeq: number, ltrId: number) => of(rows.find(item => item.ltrId === ltrId) as WldaLetter));
+    wlda.updateLetter.mockImplementation((prewapSeq: number, ltrId: number, payload: Partial<WldaLetter>) => {
+      rows = rows.map(item => (item.ltrId === ltrId ? { ...item, ...payload } : item));
+      return of({ prewapSeq, ltrId });
+    });
+    wlda.deleteLetter.mockReturnValue(of(undefined));
+    s3.search.mockReturnValue(of({ objects: [] }));
+    sap.getWorkflowStatus.mockReturnValue(of(sapStatus('In Process')));
+    TestBed.configureTestingModule({
+      providers: [
+        WldaStore,
+        { provide: WldaService, useValue: wlda },
+        { provide: WwellIrService, useValue: irService },
+        { provide: SapService, useValue: sap },
+        { provide: S3Service, useValue: s3 },
+        { provide: AuthStore, useValue: { networkId: () => 'jdoe' } },
+      ],
+    });
+  });
+
+  const open = (extra: Partial<WldaLetter> = {}) => {
+    rows = [letter(1, extra)];
+    const store = TestBed.inject(WldaStore);
+    store.select(wldaKey(rows[0]));
+    return store;
+  };
+
+  const approval = (...responses: (string | null)[]) => ({
+    ...sapStatus('Approved'),
+    approval_chain: responses.map((response, index) => ({
+      level: `0${index}`, received_date: '2026-09-16', received_time: '', approver_network_id: null, approver_name: 'A', approver_title: 'Manager',
+      approver_category: 'Approver', response_date: response ? '2026-09-17' : '0000-00-00', response_time: '', response,
+    })),
+  });
+
+  it('saves APPROVED, with the date, only once every step is approved', () => {
+    sap.getWorkflowStatus.mockReturnValue(of(approval('APPROVED', 'APPROVED')));
+
+    open();
+
+    expect(rows[0]).toMatchObject({ sapWfStatus: 'APPROVED', sapWfAprvDt: '2026-09-17' });
+  });
+
+  it.each(['Approved', 'APPROVED'])('does not mark the letter approved in the database for "%s" with an unfinished step', text => {
+    sap.getWorkflowStatus.mockReturnValue(of({ ...approval('APPROVED', null), header: sapStatus(text).header }));
+
+    open();
+
+    expect(rows[0]).toMatchObject({ sapWfStatus: 'Approved', sapWfAprvDt: null });
+  });
+
+  it('refuses to delete a letter whose approval is still active in SAP', () => {
+    const store = open();
+
+    store.deleteLetter();
+
+    expect(wlda.deleteLetter).not.toHaveBeenCalled();
+  });
+
+  it('deletes a letter once SAP has closed its workflow', () => {
+    sap.getWorkflowStatus.mockReturnValue(of(sapStatus('Recalled')));
+    const store = open();
+
+    store.deleteLetter();
+
+    expect(wlda.deleteLetter).toHaveBeenCalledWith(5, 1);
+  });
+
+  it('reads, saves and returns SAP\'s latest status for a download', async () => {
+    const store = open();
+    sap.getWorkflowStatus.mockReturnValue(of(approval('APPROVED')));
+
+    const latest = await store.syncApprovalStatus(store.selectedLetter() as WldaLetter);
+
+    expect(latest.letter.sapWfStatus).toBe('APPROVED');
+    expect(latest.chain.map(step => step.status)).toEqual(['approved']);
+    expect(rows[0].sapWfStatus).toBe('APPROVED');
+  });
+
+  it('still allows the download, with what is on screen, when SAP cannot be reached', async () => {
+    const store = open();
+    sap.getWorkflowStatus.mockReturnValue(throwError(() => new Error('down')));
+
+    const latest = await store.syncApprovalStatus(store.selectedLetter() as WldaLetter);
+
+    expect(latest.letter.sapWfStatus).toBe('In Process');
+  });
+
+  it('reads SAP only once after a submit and keeps the status it read', async () => {
+    const store = open({ sapWfId: null, sapWfStatus: 'Draft' });
+    irService.getNextSapWorkflowSeq.mockReturnValue(of(7));
+    sap.trigger.mockReturnValue(of({ message: 'ok' }));
+    sap.getWorkflowStatus.mockReturnValue(of(sapStatus('Pending Approval')));
+
+    store.submitLetter();
+    await new Promise(resolve => setTimeout(resolve, 300));
+
+    expect(sap.getWorkflowStatus).toHaveBeenCalledTimes(1);
+    expect(store.selectedLetter()).toMatchObject({ sapWfId: 7, sapWfStatus: 'Pending Approval' });
+    expect(store.sapProgress()).toBeNull();
+  });
+});

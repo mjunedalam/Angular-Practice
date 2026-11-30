@@ -1,4 +1,7 @@
-import { WLDA_EMPTY_DRAFT, findPlanForWell, draftOfLetter, isWldaDraftDirty, toWldaCreatePayload, toWldaUpdatePayload, validateWldaDraft, viewOfLetter, wldaS3Prefix, wldaWellName } from './wlda.util';
+import { ApprovalChainStep } from '@models/wwell-planning/wwell-planning.model';
+import { WldaLetter } from '@models/wwell-planning/wlda.model';
+import { WLDA_STATUS_META } from './wlda.config';
+import { WLDA_EMPTY_DRAFT, hasLiveWldaWorkflow, statusOfLetter, wldaBadgeMeta, findPlanForWell, draftOfLetter, isWldaDraftDirty, toWldaCreatePayload, toWldaUpdatePayload, validateWldaDraft, viewOfLetter, wldaS3Prefix, wldaWellName } from './wlda.util';
 
 const plan = { prewapSeq: 5001, wPrimHid: 'HAIL', wNum: '601', wellType: null, tdMd: 3000, targetForm: null, gospAreaPlant: null, svUtmZn: 38 };
 
@@ -97,5 +100,49 @@ describe('wlda.util edit helpers', () => {
     ];
     const draft = { ...draftOfLetter(letter), removedKeys: ['a'], files: [new File(['x'], 'c.pdf')] };
     expect(viewOfLetter(letter, stored, draft).attachments.map(file => file.name)).toEqual(['b.pdf', 'c.pdf']);
+  });
+});
+
+describe('wlda.util SAP status, same rules as the IR', () => {
+  const row = (sapWfStatus: string | null, sapWfId: number | null = 6) => ({ prewapSeq: 5, ltrId: 1, sapWfId, sapWfStatus }) as WldaLetter;
+  const steps = (...statuses: ApprovalChainStep['status'][]): ApprovalChainStep[] =>
+    statuses.map(status => ({ role: 'Manager', name: 'A', status, date: null }));
+
+  it.each(['In Process', 'Pending Approval', 'Recall Pending', 'Recalled', 'Rejected'])('labels the letter with SAP\'s own text "%s"', text => {
+    expect(wldaBadgeMeta(row(text)).label).toBe(text);
+  });
+
+  it('keeps Draft and a fully approved letter on their own labels', () => {
+    expect(wldaBadgeMeta(row('Draft', null))).toEqual(WLDA_STATUS_META.draft);
+    expect(wldaBadgeMeta(row('APPROVED'), steps('approved'))).toEqual(WLDA_STATUS_META.approved);
+  });
+
+  it.each(['APPROVED', 'Approved by VP'])('reads "%s" as approved', text => {
+    expect(statusOfLetter(row(text))).toBe('approved');
+  });
+
+  it.each(['Pending Approval', 'Disapproved', 'Not Approved'])('does not read "%s" as approved', text => {
+    expect(statusOfLetter(row(text))).not.toBe('approved');
+  });
+
+  it('shows SAP\'s text in amber and prints no APPROVED stamp while a step is unfinished', () => {
+    const chain = steps('approved', 'in-progress');
+
+    expect(wldaBadgeMeta(row('Approved'), chain).label).toBe('Approved');
+    expect(wldaBadgeMeta(row('Approved'), chain).color).not.toBe(WLDA_STATUS_META.approved.color);
+    expect(viewOfLetter(row('Approved'), [], null, chain).status).toBe('submitted');
+    expect(viewOfLetter(row('APPROVED'), [], null, steps('approved')).status).toBe('approved');
+  });
+
+  it.each(['In Process', 'In Progress', 'Recall Pending', null])('counts a "%s" workflow as still active in SAP', text => {
+    expect(hasLiveWldaWorkflow(row(text))).toBe(true);
+  });
+
+  it.each(['Recalled', 'Rejected', 'Cancelled', 'APPROVED'])('counts a "%s" workflow as closed', text => {
+    expect(hasLiveWldaWorkflow(row(text))).toBe(false);
+  });
+
+  it('has no active workflow before submission', () => {
+    expect(hasLiveWldaWorkflow(row('Draft', null))).toBe(false);
   });
 });

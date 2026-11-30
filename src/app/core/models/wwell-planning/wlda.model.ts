@@ -68,6 +68,8 @@ export interface WldaCreateResult {
   readonly ltrId: number;
 }
 
+export type WldaBusinessLine = 'BI 60' | 'BI 58';
+
 /** What the author types into: the letter's editable columns, the well details, and the files for S3. */
 export interface WldaDraft {
   readonly prewapSeq: number | null;
@@ -80,6 +82,8 @@ export interface WldaDraft {
   readonly totalDepth: string;
   /** Cathodic protection required — shown on the letter only; EXAD_AGWA_WLDA_LTR has no column for it. */
   readonly cathodicProtection: boolean;
+  /** The BI toggle on the create form. Not saved: there is no column for it. */
+  readonly businessLine: WldaBusinessLine;
   /** Distribution list, one entry per line — shown on the letter only; no column for it either. */
   readonly distribution: string;
   /** SV_XUTM_CORD — East (X), NUMBER(8,2). */

@@ -17,7 +17,7 @@ import { WldaFormComponent } from './wlda-form/wlda-form.component';
 import { WldaSheetComponent } from './wlda-sheet/wlda-sheet.component';
 import { WLDA_STATUS_META } from './wlda.config';
 import { downloadWldaPdf } from './wlda-pdf.util';
-import { WLDA_EMPTY_DRAFT, draftOfLetter, statusOfLetter, viewOfDraft, viewOfLetter, isWldaLocked, wldaCode, wldaLinkLabel, wldaKey, wldaWellName } from './wlda.util';
+import { WLDA_EMPTY_DRAFT, draftOfLetter, statusOfLetter, viewOfDraft, viewOfLetter, isWldaLocked, hasLiveWldaWorkflow, wldaBadgeMeta, wldaCode, wldaLinkLabel, wldaKey, wldaWellName } from './wlda.util';
 import { WWELL_SAP_PROGRESS, wwellSapActivity } from '../shared/wwell-sap-progress.config';
 
 @Component({
@@ -88,7 +88,7 @@ export class WldaComponent implements ComponentCanDeactivate {
     return progress === WWELL_SAP_PROGRESS.submitting || progress === WWELL_SAP_PROGRESS.updating;
   });
 
-  /** The status badge of the open letter; a closed workflow is named with SAP's own word (Recalled, Rejected, …). */
+  /** The status badge of the open letter, named with SAP's own text. */
   protected readonly selectedBadge = computed(() => {
     const view = this.view();
     if (!view) return null;
@@ -156,10 +156,8 @@ export class WldaComponent implements ComponentCanDeactivate {
   }
 
   protected status(letter: WldaLetter) {
-    const category = statusOfLetter(letter);
-    const meta = this.statusMeta[category];
-    const sapText = letter.sapWfStatus?.trim();
-    return category === 'rejected' && sapText ? { ...meta, label: sapText } : meta;
+    // Only the open letter's approval steps are loaded.
+    return wldaBadgeMeta(letter, wldaKey(letter) === this.store.selectedKey() ? this.store.approvalChain() : []);
   }
 
   protected isRecalling(letter: WldaLetter): boolean {
@@ -308,17 +306,29 @@ export class WldaComponent implements ComponentCanDeactivate {
     else this.store.updateLetter();
   }
 
-  /** Downloads the letter exactly as the sheet shows it (an unsaved draft downloads as a draft). */
+  /** Downloads the letter as the sheet shows it (an unsaved draft downloads as a draft), after reading SAP's latest
+   *  status for a submitted one. */
   protected async download(view: WldaLetterView): Promise<void> {
     if (this.downloading()) return;
     this.downloading.set(true);
     try {
-      await downloadWldaPdf(view, `${view.status === 'draft' ? 'WLDA-draft' : view.code}.pdf`);
+      const printed = await this.latestView(view);
+      await downloadWldaPdf(printed, `${printed.status === 'draft' ? 'WLDA-draft' : printed.code}.pdf`);
     } catch {
       this.notify.error('Could not generate the WLDA PDF.');
     } finally {
       this.downloading.set(false);
     }
+  }
+
+  private async latestView(view: WldaLetterView): Promise<WldaLetterView> {
+    const letter = this.store.selectedLetter();
+    if (!letter || letter.sapWfId == null) return view;
+    // Taken before the wait: the user may open another letter meanwhile.
+    const attachments = this.store.storedAttachments();
+    const draft = this.store.draft();
+    const latest = await this.store.syncApprovalStatus(letter);
+    return viewOfLetter(latest.letter, attachments, draft, latest.chain);
   }
 
   /** Each picked file gets its own upload dialog, one after another: a saved letter uploads now, a new one stages the file for Create. */
@@ -346,6 +356,10 @@ export class WldaComponent implements ComponentCanDeactivate {
   protected confirmDelete(): void {
     const letter = this.store.selectedLetter();
     if (!letter) return;
+    if (hasLiveWldaWorkflow(letter)) {
+      this.notify.warn(`Recall ${wldaCode(letter.ltrId)} before deleting it. It can be deleted once SAP closes its approval.`);
+      return;
+    }
     this.confirmDialog
       .open({
         title: 'Delete this WLDA letter?',

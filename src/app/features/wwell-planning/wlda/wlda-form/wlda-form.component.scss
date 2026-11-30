@@ -175,6 +175,82 @@ app-wlda-form * {
   }
 }
 
+// The BI switch: two equal halves with one thumb that slides under the chosen one.
+.wf__bi {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-self: flex-end;
+  padding: 3px;
+  background: tokens.$surface-alt;
+  border: 1px solid tokens.$border;
+  border-radius: 999px;
+  // Sits just above the dropdown it belongs with.
+  margin-bottom: -0.5rem;
+}
+
+.wf__bi-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  background: var(--wp-accent-fill);
+  border-radius: 999px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 18%), 0 3px 10px color-mix(in srgb, var(--wp-accent-fill) 35%, transparent);
+  transition: transform tokens.$duration-base tokens.$ease-out;
+
+  &--end {
+    transform: translateX(100%);
+  }
+}
+
+.wf__bi-option {
+  position: relative;
+  cursor: pointer;
+}
+
+// Visually hidden, still focusable: arrow keys move between the options.
+.wf__bi-input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wf__bi-text {
+  display: block;
+  min-width: 4.5rem;
+  padding: 0.35rem 1rem;
+  text-align: center;
+  font-size: tokens.$text-sm;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  color: tokens.$muted;
+  border-radius: 999px;
+  transition: color tokens.$duration-fast tokens.$ease-out;
+}
+
+.wf__bi-option:hover .wf__bi-text {
+  color: tokens.$navy;
+}
+
+.wf__bi-input:checked + .wf__bi-text {
+  color: #fff;
+}
+
+.wf__bi-input:focus-visible + .wf__bi-text {
+  outline: 2px solid var(--wp-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wf__bi-thumb,
+  .wf__bi-text {
+    transition: none;
+  }
+}
+
 .wf__seg {
   display: inline-flex;
   align-self: flex-start;

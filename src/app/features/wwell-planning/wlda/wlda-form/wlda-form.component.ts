@@ -2,10 +2,10 @@ import { ChangeDetectionStrategy, Component, ViewEncapsulation, computed, inject
 import { MatIconModule } from '@angular/material/icon';
 import { MatSelectChange, MatSelectModule } from '@angular/material/select';
 import { MAX_UPLOAD_SIZE_LABEL, isUploadFileAllowed, toAcceptAttribute } from '@core/config/file-upload.config';
-import { WldaAttachment, WldaDraft } from '@models/wwell-planning/wlda.model';
+import { WldaAttachment, WldaBusinessLine, WldaDraft } from '@models/wwell-planning/wlda.model';
 import { NotificationService } from '@shared/components/notification/notification.service';
 import { WldaFieldErrors } from '../wlda.util';
-import { WLDA_WELL_TYPES } from '../wlda.config';
+import { WLDA_BUSINESS_LINES, WLDA_WELL_TYPES } from '../wlda.config';
 
 type TextField =
   | 'waterWellName'
@@ -53,6 +53,7 @@ export class WldaFormComponent {
 
   protected readonly selectPanelClass = 'wf-select-panel';
   protected readonly attachAccept = toAcceptAttribute();
+  protected readonly businessLines = WLDA_BUSINESS_LINES;
   protected readonly isCreate = computed(() => this.mode() === 'create');
   protected readonly locked = computed(() => this.mode() === 'edit');
 
@@ -101,6 +102,10 @@ export class WldaFormComponent {
 
   protected setWellType(change: MatSelectChange): void {
     this.patch.emit({ wellType: change.value as string });
+  }
+
+  protected setBusinessLine(businessLine: WldaBusinessLine): void {
+    this.patch.emit({ businessLine });
   }
 
   protected setCathodic(required: boolean): void {

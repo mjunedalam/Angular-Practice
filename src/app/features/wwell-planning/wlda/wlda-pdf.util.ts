@@ -347,7 +347,7 @@ function drawDistribution(sheet: Sheet, view: WldaLetterView): void {
 }
 
 /** Builds the WLDA letter as a PDF laid out like Aramco Form 6208, followed by the SAP workflow table and distribution list. */
-export async function buildWldaPdf(view: WldaLetterView): Promise<Uint8Array> {
+export async function buildWldaPdf(view: WldaLetterView, { omitWorkflowTable = false } = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(`${view.code} — Well Location & Drilling Approval`);
   const fonts: Fonts = {
@@ -360,7 +360,7 @@ export async function buildWldaPdf(view: WldaLetterView): Promise<Uint8Array> {
   drawToLine(sheet, view.status === 'approved');
   drawFieldGrid(sheet, view);
   drawRelocationAndRemarks(sheet, view);
-  drawWorkflowTable(sheet, view);
+  if (!omitWorkflowTable) drawWorkflowTable(sheet, view);
   drawDistribution(sheet, view);
   return doc.save();
 }

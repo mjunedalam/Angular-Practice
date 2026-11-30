@@ -1,4 +1,4 @@
-import { WldaStatus } from '@models/wwell-planning/wlda.model';
+import { WldaBusinessLine, WldaStatus } from '@models/wwell-planning/wlda.model';
 import { WWELL_IR_SAP_PROCESS_ID, WWELL_IR_SAP_SCENARIO_ID } from '../wwell-ir/wwell-ir-sap.config';
 import { WWELL_STATUS_COLORS, WwellStatusMeta, wwellStatusMeta } from '../shared/wwell-status.config';
 
@@ -10,6 +10,9 @@ export const WLDA_WELL_TYPES: readonly string[] = [
   'Monitoring',
   'Injection',
 ];
+
+/** The BI toggle's options, in display order. */
+export const WLDA_BUSINESS_LINES: readonly WldaBusinessLine[] = ['BI 60', 'BI 58'];
 
 export const WLDA_DIVISION = 'Groundwater Division';
 export const WLDA_LETTER_TITLE = 'Well Location & Drilling Approval';

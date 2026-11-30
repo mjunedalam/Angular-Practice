@@ -24,6 +24,12 @@ describe('buildWldaPdf', () => {
     expect(await pageCount(await buildWldaPdf({ ...baseView, workflow, distribution }))).toBeGreaterThan(1);
   });
 
+  it('leaves the approval table out of the letter sent to SAP', async () => {
+    const workflow = Array.from({ length: 60 }, (_, index) => ({ name: `Approver ${index}`, title: 'Manager', status: 'Reviewed', approvedDate: '' }));
+
+    expect(await pageCount(await buildWldaPdf({ ...baseView, workflow }, { omitWorkflowTable: true }))).toBe(1);
+  });
+
   it('does not throw on characters the standard fonts cannot encode', async () => {
     await expect(buildWldaPdf({ ...baseView, remarks: 'موقع البئر — ✓' })).resolves.toBeInstanceOf(Uint8Array);
   });

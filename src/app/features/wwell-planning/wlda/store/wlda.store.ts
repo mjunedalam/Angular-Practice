@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { computed, inject } from '@angular/core';
 import { patchState, signalStore, withComputed, withHooks, withMethods, withState } from '@ngrx/signals';
-import { Observable, catchError, concatMap, finalize, forkJoin, from, last, map, of, switchMap, tap, throwError, timeout, TimeoutError } from 'rxjs';
+import { Observable, catchError, concatMap, finalize, firstValueFrom, forkJoin, from, last, lastValueFrom, map, of, switchMap, tap, throwError, timeout, TimeoutError } from 'rxjs';
 import { WldaAttachment, WldaDraft, WldaLetter, WldaPrewap } from '@models/wwell-planning/wlda.model';
 import { environment } from '@env/environment';
 import { SapAttachmentFile } from '@models/sap/sap-trigger.model';
@@ -30,6 +30,9 @@ import {
   toWldaCreatePayload,
   toWldaUpdatePayload,
   viewOfLetter,
+  hasLiveWldaWorkflow,
+  isApprovalChainComplete,
+  isSapApprovalText,
   findPlanForWell,
   isWldaLocked,
   validateWldaDraft,
@@ -240,7 +243,7 @@ export const WldaStore = signalStore(
               const objects = res.objects;
               const stored = objects.map(object => ({ key: object.OBJ_KEY, name: object.ORIGINAL_FILENAME, pendingIndex: null }));
               const code = wldaCode(letter.ltrId);
-              const letter$ = from(buildWldaPdf(viewOfLetter(submitted, stored))).pipe(
+              const letter$ = from(buildWldaPdf(viewOfLetter(submitted, stored), { omitWorkflowTable: true })).pipe(
                 switchMap(bytes => bytesToBase64(bytes)),
                 map((b64): SapAttachmentFile => ({ file_name: `${code}-letter.pdf`, b64 })),
               );
@@ -285,15 +288,18 @@ export const WldaStore = signalStore(
     /** The letter being reset to Draft for editing: a SAP reply arriving meanwhile must not write its old workflow back. */
     let reopeningKey: string | null = null;
 
-    /** How SAP's status is stored on a letter. "Approved" is stored as 'APPROVED' (get_wlda_letters_prc's current_flg
-     *  matches it exactly) together with the last approval date; any other text is kept as sent. */
+    /** How SAP's status is stored on a letter. An approval with every step approved is stored as 'APPROVED'
+     *  (get_wlda_letters_prc's current_flg matches it exactly) with the last approval date; anything else is kept as
+     *  sent, so an unfinished approval never counts as the current letter. */
     function storedStatusOf(letter: WldaLetter, statusText: string, chain: readonly ApprovalChainStep[]) {
-      const isApproved = /^approved$/i.test(statusText);
-      const approvalDates = chain.flatMap(step => (step.status === 'approved' && step.date ? [step.date] : [])).sort();
-      return {
-        sapWfStatus: isApproved ? WLDA_SAP_WF_STATUS_APPROVED : statusText,
-        sapWfAprvDt: isApproved ? (approvalDates.at(-1) ?? letter.sapWfAprvDt) : letter.sapWfAprvDt,
-      };
+      const isApprovalText = isSapApprovalText(statusText);
+      if (isApprovalText && isApprovalChainComplete(chain)) {
+        const approvalDates = chain.flatMap(step => (step.status === 'approved' && step.date ? [step.date] : [])).sort();
+        return { sapWfStatus: WLDA_SAP_WF_STATUS_APPROVED, sapWfAprvDt: approvalDates.at(-1) ?? letter.sapWfAprvDt };
+      }
+      // The exact 'APPROVED' is what marks a letter approved in the database.
+      const sapWfStatus = statusText === WLDA_SAP_WF_STATUS_APPROVED ? 'Approved' : statusText;
+      return { sapWfStatus, sapWfAprvDt: letter.sapWfAprvDt };
     }
 
     /** A failed write is ignored here: the next click or refresh writes it again. */
@@ -477,19 +483,24 @@ export const WldaStore = signalStore(
       );
     }
 
-    /** Re-reads one letter (single-letter GET) and its files, e.g. after a save. `reopenEdit` re-bases the open draft on the fresh row. */
-    function refreshLetter(prewapSeq: number, ltrId: number, reopenEdit = false): void {
+    /** Re-reads one letter (single-letter GET) and its files, e.g. after a save. `reopenEdit` re-bases the open draft on
+     *  the fresh row. `readsApproval` is off right after a submit, which has just read SAP's status. */
+    function refreshLetter(prewapSeq: number, ltrId: number, { reopenEdit = false, readsApproval = true } = {}): void {
       const key = wldaKey({ prewapSeq, ltrId });
       wldaService.getLetter(prewapSeq, ltrId).subscribe({
-        next: fresh => {
+        next: row => {
           const isOpen = store.selectedKey() === key;
+          const shown = listedLetter(key);
+          // The status just read stays on screen, even if saving it failed.
+          const fresh =
+            !readsApproval && shown && shown.sapWfId === row.sapWfId ? { ...row, sapWfStatus: shown.sapWfStatus, sapWfAprvDt: shown.sapWfAprvDt } : row;
           patchState(store, {
             letters: store.letters().map(item => (wldaKey(item) === key ? fresh : item)),
             // A letter that turns out to be locked (just submitted, here or elsewhere) drops out of the editor.
             ...(isOpen && isWldaLocked(fresh) ? { draft: null } : isOpen && reopenEdit ? { draft: draftOfLetter(fresh) } : {}),
           });
           loadStored(fresh, key);
-          if (store.selectedKey() === key) loadApproval(fresh);
+          if (readsApproval && store.selectedKey() === key) loadApproval(fresh);
         },
         error: (err: unknown) => notify.error(errorMessage(err, 'Failed to refresh the WLDA letter')),
       });
@@ -611,7 +622,7 @@ export const WldaStore = signalStore(
               wldaService.getLetters().subscribe({
                 next: letters => {
                   patchState(store, { letters });
-                  refreshLetter(result.prewapSeq, result.ltrId, true);
+                  refreshLetter(result.prewapSeq, result.ltrId, { reopenEdit: true });
                 },
                 // Saved, but the list could not reload: fall back to viewing so a second Create can't duplicate it.
                 error: () => patchState(store, { draft: null }),
@@ -648,7 +659,7 @@ export const WldaStore = signalStore(
               notify.info(`${wldaCode(letter.ltrId)} updated.`);
               if (removeFailed.length > 0) notify.error(`Could not remove: ${removeFailed.join(', ')}`);
               if (uploadFailed.length > 0) notify.error(`Letter saved, but these files did not upload: ${uploadFailed.join(', ')}`);
-              refreshLetter(letter.prewapSeq, letter.ltrId, true);
+              refreshLetter(letter.prewapSeq, letter.ltrId, { reopenEdit: true });
             },
             error: (err: unknown) => {
               patchState(store, { saving: false });
@@ -662,14 +673,14 @@ export const WldaStore = signalStore(
         const letter = store.selectedLetter();
         if (!letter || store.saving() || store.isDirty() || store.sapProgress() !== null || isRecallLocked(letter)) return;
         patchState(store, { saving: true, sapProgress: WWELL_SAP_PROGRESS.submitting });
-        const finish = () => {
+        const finish = (readsApproval: boolean) => {
           patchState(store, { saving: false, sapProgress: null });
-          refreshLetter(letter.prewapSeq, letter.ltrId, store.mode() === 'edit');
+          refreshLetter(letter.prewapSeq, letter.ltrId, { reopenEdit: store.mode() === 'edit', readsApproval });
         };
         submitSaved(letter.prewapSeq, letter.ltrId).subscribe(result => {
           if (typeof result === 'string') {
             notify.error(`Submitting ${wldaCode(letter.ltrId)} for approval failed: ${result}`);
-            finish();
+            finish(true);
             return;
           }
           // Shown as submitted only now, so the Submit button keeps its loader until SAP's latest status is saved.
@@ -680,9 +691,31 @@ export const WldaStore = signalStore(
               ...(store.selectedKey() === key ? { approvalChain: chain } : {}),
             });
             notify.info(`${wldaCode(letter.ltrId)} submitted for approval.`);
-            finish();
+            finish(false);
           });
         });
+      },
+
+      /** Reads SAP's latest status and chain, shows and saves them, and returns the letter with them applied: what a
+       *  download must print. If SAP can't be reached the download still works, with what is already loaded. */
+      async syncApprovalStatus(letter: WldaLetter): Promise<{ letter: WldaLetter; chain: readonly ApprovalChainStep[] }> {
+        const key = wldaKey(letter);
+        const unread = { letter, chain: store.selectedKey() === key ? store.approvalChain() : [] };
+        if (letter.sapWfId == null) return unread;
+        try {
+          const status = await firstValueFrom(
+            sap.getWorkflowStatus(WLDA_SAP_PROCESS_ID, letter.sapWfId).pipe(timeout(WWELL_SAP_STATUS_TIMEOUT_MS)),
+          );
+          const current = listedLetter(key) ?? letter;
+          // Reset or resubmitted meanwhile: this reply belongs to the old workflow.
+          if (current.sapWfId !== letter.sapWfId) return unread;
+          const chain = mapSapWorkflowStatusToApprovalChain(status);
+          if (store.selectedKey() === key) patchState(store, { approvalChain: chain });
+          await lastValueFrom(syncStatus(current, status.header.wf_status_text, chain), { defaultValue: null });
+          return { letter: listedLetter(key) ?? current, chain };
+        } catch {
+          return unread;
+        }
       },
 
       /** The approval card's refresh button: re-reads the chain from SAP. */
@@ -709,7 +742,7 @@ export const WldaStore = signalStore(
       /** Deletes the letter, then its S3 files best-effort (the row is already gone, so a failure only leaves orphans). */
       deleteLetter(): void {
         const letter = store.selectedLetter();
-        if (!letter || store.deleting() || isRecallLocked(letter)) return;
+        if (!letter || store.deleting() || isRecallLocked(letter) || hasLiveWldaWorkflow(letter)) return;
         patchState(store, { deleting: true });
         const keys = store.storedAttachments().flatMap(file => (file.key ? [file.key] : []));
 
