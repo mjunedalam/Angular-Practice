@@ -11,6 +11,13 @@ const SAP_TERMINATED_STATUS_TEXT = /reject|cancel|recall(?!\s*pending)/i;
 const SAP_APPROVED_STATUS_TEXT = /approve/i;
 const SAP_RECALLED_STATUS_TEXT = /recall(?!\s*pending)/i;
 
+/** A record carried over with SAP_WF_STATUS "LEGACY": shown as Legacy, with no live SAP workflow behind it. */
+export function isIrLegacy(sapWfStatusText: string | null): boolean {
+  return sapWfStatusText !== null && /^\s*legacy\s*$/i.test(sapWfStatusText);
+}
+
+const IR_LEGACY_STATUS_META = wwellStatusMeta('Legacy', WWELL_STATUS_COLORS.slate);
+
 /** Every status renders the same view+inline-edit surface (`WwellIrEditorComponent`) now — this
  *  list instead gates the one status-transition action that still needs a distinct status ("Submit
  *  for Review" only makes sense while the record hasn't already been submitted). */
@@ -47,6 +54,7 @@ export function irBadgeMeta(ir: IntegratedRequirement): WwellStatusMeta {
   const text = ir.sapWfStatusText;
   const fallback = WWELL_IR_STATUS_META[ir.status];
   if (!text) return fallback;
+  if (isIrLegacy(text)) return IR_LEGACY_STATUS_META;
   if (/^draft$/i.test(text.trim())) return WWELL_IR_STATUS_META.draft;
   if (SAP_TERMINATED_STATUS_TEXT.test(text)) return wwellStatusMeta(text, WWELL_STATUS_COLORS.red);
   if (SAP_APPROVED_STATUS_TEXT.test(text) && isChainComplete(ir)) return wwellStatusMeta(text, WWELL_STATUS_COLORS.green);
@@ -59,13 +67,14 @@ export function irBadgeMeta(ir: IntegratedRequirement): WwellStatusMeta {
  *  (WwellIrEditorComponent.canRecallIr): a workflow already at a terminal SAP state has nothing left
  *  to recall, same as a real SAP recall would refuse it. */
 export function isSapWorkflowTerminal(sapWfStatusText: string | null): boolean {
-  return sapWfStatusText !== null && (SAP_TERMINATED_STATUS_TEXT.test(sapWfStatusText) || SAP_APPROVED_STATUS_TEXT.test(sapWfStatusText));
+  if (sapWfStatusText === null) return false;
+  return isIrLegacy(sapWfStatusText) || SAP_TERMINATED_STATUS_TEXT.test(sapWfStatusText) || SAP_APPROVED_STATUS_TEXT.test(sapWfStatusText);
 }
 
-/** A submitted or approved IR is read-only: editing it first resets it to Draft, with the user's consent, and it must
+/** A submitted, approved or legacy IR is read-only: editing it first resets it to Draft, with the user's consent, and it must
  *  then be routed for approval again. */
 export function isIrLockedForEdit(ir: IntegratedRequirement): boolean {
-  return ir.sapWfId != null || ir.status === 'approved';
+  return ir.sapWfId != null || ir.status === 'approved' || isIrLegacy(ir.sapWfStatusText);
 }
 
 /** True only for the recalled subset of `isSapWorkflowTerminal` — unlike Approved/Rejected/Cancelled,
@@ -93,7 +102,7 @@ export function isSapWorkflowResubmittable(sapWfStatusText: string | null): bool
  *  skips the stamp image entirely in that case instead of defaulting to "Pending". */
 export function resolveLetterStampStatus(ir: IntegratedRequirement): 'APPROVED' | 'REJECTED' | 'PENDING' | null {
   const text = ir.sapWfStatusText;
-  if (!text) return null;
+  if (!text || isIrLegacy(text)) return null;
   if (SAP_TERMINATED_STATUS_TEXT.test(text)) return 'REJECTED';
   if (SAP_APPROVED_STATUS_TEXT.test(text)) return isChainComplete(ir) ? 'APPROVED' : 'PENDING';
   return 'PENDING';
@@ -149,23 +158,26 @@ export function resolveLetterWorkflow(ir: IntegratedRequirement): WwellIrLetterW
   };
 }
 
-/** The list's four mutually exclusive buckets: a record shows in exactly one, never in several. */
-export type WwellIrListBucket = 'active' | 'in-progress' | 'rejected' | 'approved';
+/** The list's five mutually exclusive buckets: a record shows in exactly one, never in several. */
+export type WwellIrListBucket = 'active' | 'in-progress' | 'rejected' | 'approved' | 'legacy';
 
-export const WWELL_IR_LIST_BUCKETS: readonly WwellIrListBucket[] = ['active', 'in-progress', 'rejected', 'approved'];
+export const WWELL_IR_LIST_BUCKETS: readonly WwellIrListBucket[] = ['active', 'in-progress', 'rejected', 'approved', 'legacy'];
 
 export const WWELL_IR_LIST_BUCKET_LABEL: Record<WwellIrListBucket, string> = {
   active: 'Active',
   'in-progress': 'In Progress',
   rejected: 'Rejected',
   approved: 'Approved',
+  legacy: 'Legacy',
 };
 
-/** Which bucket a record belongs to, from the SAP workflow columns on exad_gwd_ir_header: approved → Approved;
+/** Which bucket a record belongs to, from the SAP workflow columns on exad_gwd_ir_header: LEGACY → Legacy (even when
+ *  published); approved → Approved;
  *  rejected / cancelled / recalled → Rejected; submitted and still moving → In Progress; never submitted
  *  (no workflow id, or a Draft status) → Active. */
 export function irListBucket(ir: IntegratedRequirement): WwellIrListBucket {
   const text = ir.sapWfStatusText;
+  if (isIrLegacy(text)) return 'legacy';
   if (ir.status === 'approved' || (text !== null && SAP_APPROVED_STATUS_TEXT.test(text))) return 'approved';
   if (text !== null && SAP_TERMINATED_STATUS_TEXT.test(text)) return 'rejected';
   if (ir.sapWfId == null || text === null || /^draft$/i.test(text.trim())) return 'active';

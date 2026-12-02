@@ -27,6 +27,8 @@ export interface WldaLetter {
   readonly targetForm: string | null;
   readonly gospAreaPlant: string | null;
   readonly currentFlg: string | null;
+  /** 'Y' / 'N'; null on letters saved before the choice was stored. */
+  readonly cathodicProtectFlg: string | null;
 }
 
 /** The plan columns the create form shows, from `GET /planning/api/v1/prewaps` (EXAD_RCD_PREWAP). */
@@ -53,6 +55,7 @@ export interface WldaCreatePayload {
   readonly sapWfId: number | null;
   readonly sapWfStatus: string | null;
   readonly sapWfAprvDt: string | null;
+  readonly cathodicProtectFlg: 'Y' | 'N';
 }
 
 /** Body of `PUT .../wlda-letters/{ltrId}` — the update proc writes all four, so unchanged SAP columns are echoed back. */
@@ -80,7 +83,7 @@ export interface WldaDraft {
   readonly reservoir: string;
   readonly wellType: string;
   readonly totalDepth: string;
-  /** Cathodic protection required — shown on the letter only; EXAD_AGWA_WLDA_LTR has no column for it. */
+  /** Cathodic protection required — saved with the letter when it is created. */
   readonly cathodicProtection: boolean;
   /** The BI toggle on the create form. Not saved: there is no column for it. */
   readonly businessLine: WldaBusinessLine;
@@ -120,7 +123,7 @@ export interface WldaLetterView {
   readonly code: string;
   /** The typed water well name; empty for a saved letter, whose well is named from its plan. */
   readonly wellName: string;
-  /** null = not recorded (saved letters), true/false = ticked Yes/No on the form. */
+  /** null = not recorded (neither box ticked), true/false = Yes/No. */
   readonly cathodic: boolean | null;
   readonly status: WldaStatus;
   readonly date: string | null;

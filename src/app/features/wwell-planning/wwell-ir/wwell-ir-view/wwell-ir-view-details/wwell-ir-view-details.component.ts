@@ -13,7 +13,7 @@ import {
   buildRequestReferenceRows,
 } from '../../wwell-ir-editor/wwell-ir-detail-rows.util';
 import { WwellIrStore } from '../../store/wwell-ir.store';
-import { WWELL_IR_SUBMITTABLE_STATUSES, wwellIrHasRequiredSubmitFields } from '../../wwell-ir.config';
+import { WWELL_IR_SUBMITTABLE_STATUSES, isIrLegacy, wwellIrHasRequiredSubmitFields } from '../../wwell-ir.config';
 import { WwellIrProgramDetailsComponent } from '../../wwell-ir-program-details/wwell-ir-program-details.component';
 import { WwellIrViewKvCardComponent } from '../wwell-ir-view-kv-card/wwell-ir-view-kv-card.component';
 
@@ -66,8 +66,11 @@ export class WwellIrViewDetailsComponent {
       this.ir().irSeq != null &&
       wwellIrHasRequiredSubmitFields(this.ir()) &&
       WWELL_IR_SUBMITTABLE_STATUSES.includes(this.ir().status) &&
-      this.ir().sapWfId == null,
+      this.ir().sapWfId == null &&
+      !this.isLegacy(),
   );
+
+  protected readonly isLegacy = computed(() => isIrLegacy(this.ir().sapWfStatusText));
 
   protected requestApproval(): void {
     this.store.submitIrForReview(this.ir());

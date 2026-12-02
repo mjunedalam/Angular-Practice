@@ -151,7 +151,7 @@
           @if (store.mode() === 'create') {
             <button type="button" class="wlda__save" [disabled]="!canSave()" [attr.title]="store.draftErrors()[0] || null" (click)="save()">
               <mat-icon aria-hidden="true">save</mat-icon>
-              {{ store.saving() ? 'Saving…' : 'Save as Draft' }}
+              {{ store.saving() ? 'Saving…' : 'Save WLDA' }}
             </button>
           }
           @if (canRecall()) {

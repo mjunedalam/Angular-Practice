@@ -29,6 +29,7 @@ import {
   WWELL_IR_SAP_WF_STATUS_DRAFT,
   WWELL_IR_SAP_WF_STATUS_IN_PROGRESS,
 } from '../wwell-ir-sap.config';
+import { isIrLegacy } from '../wwell-ir.config';
 import {
   WWELL_SAP_PENDING,
   WWELL_SAP_PROGRESS,
@@ -402,6 +403,8 @@ export const WwellIrStore = signalStore(
     function applySapStatus(irSeq: number, sapWfId: number, status: SapWorkflowStatusResponse, isForced = false): Observable<void> {
       const current = store.irs().find(item => item.irSeq === irSeq);
       if (irSeq === reopeningIrSeq || (current && current.sapWfId !== sapWfId)) return EMPTY;
+      // LEGACY stays until the user reopens the record: a SAP reply must not overwrite it.
+      if (current && isIrLegacy(current.sapWfStatusText)) return EMPTY;
       const chain = mapSapWorkflowStatusToApprovalChain(status);
       const text = status.header.wf_status_text?.trim();
       // A blank text says nothing new.

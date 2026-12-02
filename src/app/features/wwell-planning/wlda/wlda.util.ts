@@ -145,7 +145,14 @@ export function toWldaCreatePayload(draft: WldaDraft): WldaCreatePayload {
     sapWfId: null,
     sapWfStatus: WLDA_SAP_WF_STATUS_DRAFT,
     sapWfAprvDt: null,
+    cathodicProtectFlg: draft.cathodicProtection ? 'Y' : 'N',
   };
+}
+
+/** null when the letter has no recorded choice. */
+function cathodicOf(flag: string | null): boolean | null {
+  if (flag === 'Y') return true;
+  return flag === 'N' ? false : null;
 }
 
 function textOf(value: string | number | null | undefined): string {
@@ -204,6 +211,7 @@ export function draftOfLetter(letter: WldaLetter): WldaDraft {
     reservoir: textOf(letter.targetForm),
     wellType: textOf(letter.wellType),
     totalDepth: textOf(letter.tdMd),
+    cathodicProtection: cathodicOf(letter.cathodicProtectFlg) === true,
     svXutmCord: textOf(letter.svXutmCord),
     svYutmCord: textOf(letter.svYutmCord),
     svUtmZn: textOf(letter.svUtmZn),
@@ -298,7 +306,7 @@ export function viewOfLetter(
     ...baseView(letter),
     code: wldaCode(letter.ltrId),
     wellName: '',
-    cathodic: null,
+    cathodic: cathodicOf(letter.cathodicProtectFlg),
     // No APPROVED stamp while a step is unfinished.
     status: statusOfLetter(letter) === 'approved' && !isApprovalChainComplete(chain) ? 'submitted' : statusOfLetter(letter),
     date: letter.sapWfAprvDt ?? letter.epCrDataDt,

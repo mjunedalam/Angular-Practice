@@ -65,7 +65,12 @@ describe('wlda.util', () => {
       sapWfId: null,
       sapWfStatus: 'Draft',
       sapWfAprvDt: null,
+      cathodicProtectFlg: 'N',
     });
+  });
+
+  it('sends a ticked Cathodic Protection as Y', () => {
+    expect(toWldaCreatePayload({ ...valid, cathodicProtection: true }).cathodicProtectFlg).toBe('Y');
   });
 
   it('builds the S3 prefix and well name', () => {
@@ -78,8 +83,18 @@ describe('wlda.util edit helpers', () => {
   const letter = {
     prewapSeq: 5001, ltrId: 7, svXutmCord: 512345.67, svYutmCord: 2712345.5, svUtmZn: 38, ltrRmks: 'old',
     sapWfId: 9, sapWfStatus: 'APPROVED', sapWfAprvDt: '2026-02-25', epCrDataDt: null, epCrDataCd: null,
-    wPrimHid: 'HAIL', wNum: '601', wellType: null, tdMd: 3000, targetForm: null, gospAreaPlant: null, currentFlg: 'Y',
+    wPrimHid: 'HAIL', wNum: '601', wellType: null, tdMd: 3000, targetForm: null, gospAreaPlant: null, currentFlg: 'Y', cathodicProtectFlg: 'Y',
   };
+
+  it.each([['Y', true], ['N', false], [null, null]])('ticks the saved letter from its cathodic flag %s', (cathodicProtectFlg, ticked) => {
+    expect(viewOfLetter({ ...letter, cathodicProtectFlg }, []).cathodic).toBe(ticked);
+  });
+
+  it('shows the saved cathodic choice on the edit form', () => {
+    expect(draftOfLetter(letter).cathodicProtection).toBe(true);
+    expect(draftOfLetter({ ...letter, cathodicProtectFlg: null }).cathodicProtection).toBe(false);
+    expect(isWldaDraftDirty(draftOfLetter(letter), letter)).toBe(false);
+  });
 
   it('echoes the SAP columns back on update so the proc does not wipe them', () => {
     const payload = toWldaUpdatePayload({ ...draftOfLetter(letter), ltrRmks: 'new' }, letter);

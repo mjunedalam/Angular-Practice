@@ -401,6 +401,13 @@ $master-width: 240px;
     --chip-line: var(--wp-warning-line);
   }
 
+  &[data-status='legacy'] {
+    --chip-fill: #64748b;
+    --chip-ink: var(--wp-st-slate-ink);
+    --chip-soft: var(--wp-st-slate-bg);
+    --chip-line: var(--wp-st-slate-dot);
+  }
+
   &[data-status='approved'] {
     --chip-fill: var(--wp-success-fill);
     --chip-ink: var(--wp-success);

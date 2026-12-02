@@ -108,7 +108,9 @@
       }
       {{ isSubmitting() ? 'Submitting…' : 'Request Approval' }}
     </button>
-    @if (!canRequestApproval()) {
+    @if (isLegacy()) {
+      <p class="ir-details__approval-note">Legacy record &mdash; open it for editing before requesting approval.</p>
+    } @else if (!canRequestApproval()) {
       <p class="ir-details__approval-note">Already submitted &mdash; see the approval workflow panel for status.</p>
     }
   </section>
