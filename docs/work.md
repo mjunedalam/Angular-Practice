@@ -2096,3 +2096,84 @@ on the final architecture — each step driven by a specific user correction, no
 - The last commit (0fe444d) still has the old recall service, which saves Draft with no workflow id when SAP says Recalled.
 - Build check: old build contains "recalled and returned to Draft"; current build contains "SAP status is now".
 - No code changed. Test records restored.
+
+## 2026-11-29 — IR attachments: Ministry map moved under Location Map
+
+- Order is now 7.1 Location Map, 7.2 Location Map for Ministry, 7.3 Initiation Request, 7.4 Drilling Approval Letter.
+- Changed the slot list, section navigation and form schema (the navigation and the cards must share one order). Report page order and SAP attachments are unchanged.
+- Checks: Jest 708/709 (only the old sidebar menu-order test fails), lint, tsc (app + spec) and build pass. Order checked live in the editor on IR-9120.
+
+## 2026-11-29 — WLDA SAP flow aligned with the IR
+
+- Badge shows SAP's own text (e.g. "In Process", "Pending Approval", "Recall Pending") instead of "In Progress".
+- Delete is refused while the SAP workflow is open: recall first, delete once SAP closes it.
+- Approval follows the IR rule: approval wording counts, but with an unfinished step the badge is amber and there is no stamp. 'APPROVED' plus the approval date (what marks the current letter in the database) is saved only when every step is approved.
+- The PDF sent to SAP leaves out the workflow table. Download reads and saves SAP's latest status first.
+- After submit, SAP's status is read once, not twice.
+- No backend or procedure change. Checks: Jest 738/739 (only the old sidebar menu-order test fails), lint, tsc (app + spec), build. Verified live with the local SAP mock; test letters WLDA-11 and WLDA-13 restored.
+
+## 2026-11-29 — WLDA: BI 60 / BI 58 toggle
+
+- New WLDA form only: a two-way switch above "Link to Water Well", right-aligned, BI 60 by default. It does not show when editing a saved letter.
+- The value is held in the draft only. It is not saved and does not change the letter, PDF or SAP submission (there is no column for it).
+- Checks: Jest 738/739 (only the old sidebar menu-order test fails), lint, tsc (app + spec), build (the WLDA form stylesheet is 1.94 kB over its 20 kB warning budget). Verified live in light and dark theme: default, switching, arrow keys, choice kept after linking a well. No letter was created.
+
+## 2026-11-30 — WLDA: "Save as Draft" renamed to "Save WLDA"
+
+- Label change on the new WLDA form only.
+- Reported disabled button: not a defect. With HAIL_610 linked, Total Depth stays empty and it is required; entering a value enables the button (checked live, nothing saved).
+- Checks: lint, Jest wwell-planning 295/295, build.
+
+## 2026-11-30 — WLDA: Cathodic Protection Required is now saved
+
+- Applied the latest `insert_wlda_letters_prc` (adds `p_cathodic_protect_flg`) to the local Oracle package and the init script, unchanged.
+- New column `EXAD_AGWA_WLDA_LTR.CATHODIC_PROTECT_FLG VARCHAR2(1)` (`Y`/`N`): added to the live table and the init script. The type follows the other `_FLG` columns because the procedure doesn't state it.
+- agwa-planning: create request, insert params, mapper, service, validator (`Y`, `N` or empty) and the letter read DTO.
+- Angular: create sends `Y`/`N`; saved letters tick Yes/No on the sheet, the locked edit form and the PDF. Older letters have no value and tick neither box.
+- Checks: Java 83/83 (run on a copy), Jest wwell-planning 300/300, lint, tsc, build. Live: created a letter with Yes, Oracle stored `Y`, it read back after reload; the test letter was then deleted.
+- Not committed. The office database needs the same column before this package compiles there.
+
+
+## 2026-12-02 — IR: LEGACY status
+
+- `SAP_WF_STATUS = 'LEGACY'` (any case) shows a "Legacy" badge and has its own list filter, even when `publish_flg = 'Y'`.
+- Legacy records are read-only. Edit shows the same confirm dialog as a rejected/recalled/approved IR, then writes "Draft" and clears the workflow id.
+- No Recall, no Request Approval, no letter stamp for a Legacy record; a SAP status read never overwrites LEGACY.
+- No backend change: `get_ir_header_prc` already returns the column.
+
+## 2026-12-02 — WLDA: LEGACY status (same rules as the IR)
+
+- `SAP_WF_STATUS = 'LEGACY'` shows a "Legacy" badge; the list has new All / Legacy chips.
+- Legacy letters are read-only; Edit shows the reopen confirm dialog, then writes "Draft" with no workflow id or approval date.
+- No Recall, Submit or APPROVED stamp; a SAP status read never overwrites LEGACY. Delete is allowed, as for other closed letters.
+
+## 2026-12-02 — IR: published Recalled record listed under Approved
+
+- Cause: `publish_flg = 'Y'` maps to status "approved", and `irListBucket` checked that before SAP's status text.
+- Fix (`wwell-ir.config.ts`, `irListBucket` only): SAP status decides first (Rejected/Cancelled/Recalled → Rejected, Approved → Approved, still moving → In Progress).
+- Follow-up (same day): the list filter now ignores `publish_flg` entirely; empty or Draft status → Active.
+
+## 2026-12-02 — Lint and unit tests
+
+- Lint clean. Updated the sidebar nav-order test to include WLDA (restored to the nav on 2026-11-24).
+
+## 2026-12-02 — IR list: new status filters
+
+- Filters are now Draft, In-Process (SAP), Rejected, Recalled, Approved, plus Legacy (kept). The list opens on Draft.
+- Cancelled → Rejected; Recall Pending → In-Process; a workflow id with no status → In-Process. `publish_flg` is not used.
+
+## 2026-12-02 — IR: no empty SAP workflow block
+
+- A record with no workflow id (Draft, Legacy) shows only its status label in the editor header: no ring, refresh button or popover. View mode no longer shows the empty approval side panel.
+
+## 2026-12-02 — WLDA: same filters and empty-workflow rule as IR
+
+- Filters: Draft, In-Process (SAP), Rejected, Recalled, Approved, Legacy; opens on Draft. New WLDA switches to Draft. Changing filter opens the first letter of that list (unsaved edits are confirmed first).
+- A letter with no workflow id shows no approval panel; View mode uses the full width.
+- Chip styles moved to shared/_wwell-status-chips.scss, used by IR and WLDA.
+
+## 2026-12-02 — WLDA: remarks mandatory
+
+- Remarks is required when creating and editing (blank or spaces only is refused); starred in the form, message shows at once in Edit.
+- A letter saved without remarks can't be submitted for approval until remarks are added and saved (button disabled with the reason).
+- Checked in the UI only; the backend does not enforce it.

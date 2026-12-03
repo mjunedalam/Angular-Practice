@@ -59,6 +59,13 @@ $accent: tokens.$accent;
   &--muted:hover {
     box-shadow: inset 0 0 0 1px tokens.alpha($accent, 35%);
   }
+
+  // Status label only (no workflow): nothing to click.
+  &--static,
+  &--static:hover {
+    cursor: default;
+    box-shadow: none;
+  }
 }
 
 .approval-pill-dot {

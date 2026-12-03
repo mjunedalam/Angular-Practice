@@ -1,0 +1,115 @@
+@use './wwell-design-tokens' as tokens;
+
+// The status filter chips above the IR and WLDA lists.
+@mixin status-chips {
+  .wwell-status-chips {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.45rem;
+    padding-top: 7px;
+    min-width: 0;
+  }
+
+  /* Small chips in a 3-wide grid, so the statuses sit on two tidy lines. Full status names — a long one
+   * ("Submit for Review") wraps inside its own chip rather than being cut off. */
+  .wwell-status-chip {
+    // Per-status colour, matching the row badges: Draft amber, In-Process blue, Rejected red, Recalled purple.
+    --chip-fill: var(--wp-accent-fill);
+    --chip-ink: var(--wp-accent);
+    --chip-soft: var(--wp-accent-soft);
+    --chip-line: var(--wp-accent-line);
+
+    &[data-status='draft'] {
+      --chip-fill: #b45309;
+      --chip-ink: var(--wp-warning);
+      --chip-soft: var(--wp-warning-soft);
+      --chip-line: var(--wp-warning-line);
+    }
+
+    &[data-status='rejected'] {
+      --chip-fill: var(--wp-danger-fill);
+      --chip-ink: var(--wp-danger);
+      --chip-soft: var(--wp-danger-soft);
+      --chip-line: var(--wp-danger-line);
+    }
+
+    &[data-status='recalled'] {
+      --chip-fill: #7c3aed;
+      --chip-ink: var(--wp-st-purple-ink);
+      --chip-soft: var(--wp-st-purple-bg);
+      --chip-line: var(--wp-st-purple-dot);
+    }
+
+    &[data-status='legacy'] {
+      --chip-fill: #64748b;
+      --chip-ink: var(--wp-st-slate-ink);
+      --chip-soft: var(--wp-st-slate-bg);
+      --chip-line: var(--wp-st-slate-dot);
+    }
+
+    &[data-status='approved'] {
+      --chip-fill: var(--wp-success-fill);
+      --chip-ink: var(--wp-success);
+      --chip-soft: var(--wp-success-soft);
+      --chip-line: var(--wp-success-line);
+    }
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    text-align: center;
+    min-width: 0;
+    border: 1px solid tokens.$border;
+    background: tokens.$surface;
+    border-radius: 8px;
+    padding: 0.3rem 0.2rem;
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.15;
+    color: tokens.$muted;
+    cursor: pointer;
+    transition:
+      background 150ms ease,
+      border-color 150ms ease,
+      color 150ms ease;
+
+    &:hover {
+      border-color: var(--chip-line);
+      color: var(--chip-ink);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--chip-fill);
+      outline-offset: 1px;
+    }
+
+    &--active {
+      background: var(--chip-soft);
+      border-color: var(--chip-fill);
+      color: var(--chip-ink);
+    }
+  }
+
+  /* Count as a notification-style badge pinned to the chip's top-right corner. */
+  .wwell-status-chip-count {
+    position: absolute;
+    top: -7px;
+    right: -5px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--chip-fill);
+    color: #fff;
+    box-shadow: 0 0 0 2px tokens.$surface;
+    font-family: tokens.$font-mono;
+    font-size: 0.6rem;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+}

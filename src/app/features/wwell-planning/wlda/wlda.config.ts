@@ -22,6 +22,7 @@ export const WLDA_STATUS_META: Record<WldaStatus, WwellStatusMeta> = {
   submitted: wwellStatusMeta('In Progress', WWELL_STATUS_COLORS.blue),
   approved: wwellStatusMeta('Approved', WWELL_STATUS_COLORS.green),
   rejected: wwellStatusMeta('Rejected', WWELL_STATUS_COLORS.red),
+  legacy: wwellStatusMeta('Legacy', WWELL_STATUS_COLORS.slate),
 };
 
 export const WLDA_FORM_TITLE = 'WELL LOCATION & DRILLING APPROVAL';

@@ -79,13 +79,13 @@ export class WldaFormComponent {
     if (!this.touched().has(key)) this.touched.set(new Set([...this.touched(), key]));
   }
 
-  /** The inline message for `key`: shown once the field was visited or already holds a value. */
+  /** The inline message for `key`: shown once the field was visited or already holds a value, and at once when editing. */
   protected errorOf(key: keyof WldaDraft): string | null {
     const message = this.errors()[key];
     if (!message) return null;
     const value = this.draft()[key];
     const filled = typeof value === 'string' ? value.trim() !== '' : value !== null;
-    return this.touched().has(key) || filled ? message : null;
+    return this.touched().has(key) || filled || this.locked() ? message : null;
   }
 
   protected isRequired(): boolean {

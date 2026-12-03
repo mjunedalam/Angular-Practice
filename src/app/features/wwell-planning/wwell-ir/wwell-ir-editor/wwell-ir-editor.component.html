@@ -87,7 +87,7 @@
       }
       <app-wwell-approval-pill
         [approval]="ir()"
-        [status]="hasKnownStatus(ir()) ? badgeMeta(ir()) : null"
+        [status]="ir().sapWfId === null || hasKnownStatus(ir()) ? badgeMeta(ir()) : null"
         [loading]="store.irApprovalTimelineLoading()"
         [activity]="approvalActivity()"
         (refresh)="refreshApprovalStatus()"

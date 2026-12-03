@@ -1,5 +1,6 @@
 @use '../shared/wwell-design-tokens' as tokens;
 @use '../shared/wwell-material' as wmat;
+@use '../shared/wwell-status-chips' as chips;
 @use '../wwell-ir/wwell-ir-light-theme' as lt;
 
 // Same light-theme refinement the Integrated Requirements screens use, so the two modules read as one feature.
@@ -123,6 +124,13 @@
     font-size: 18px;
     margin: 0;
   }
+}
+
+@include chips.status-chips;
+
+// The list column is stacked: keep the chips at their own height.
+.wwell-status-chips {
+  flex: none;
 }
 
 .wlda__search {
@@ -633,6 +641,11 @@
 
 .wlda__panes--single {
   grid-template-columns: minmax(0, 1fr) clamp(260px, 22vw, 340px);
+}
+
+// No workflow to show: the letter takes the full width.
+.wlda__panes--solo {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 // One tab for now: the Form 6208 sheet. The strip is a real tablist so more tabs can join later.

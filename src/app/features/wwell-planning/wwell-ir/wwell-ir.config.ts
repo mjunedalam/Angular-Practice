@@ -158,28 +158,30 @@ export function resolveLetterWorkflow(ir: IntegratedRequirement): WwellIrLetterW
   };
 }
 
-/** The list's five mutually exclusive buckets: a record shows in exactly one, never in several. */
-export type WwellIrListBucket = 'active' | 'in-progress' | 'rejected' | 'approved' | 'legacy';
+/** The list's mutually exclusive status filters: a record shows in exactly one, never in several. */
+export type WwellIrListBucket = 'draft' | 'in-progress' | 'rejected' | 'recalled' | 'approved' | 'legacy';
 
-export const WWELL_IR_LIST_BUCKETS: readonly WwellIrListBucket[] = ['active', 'in-progress', 'rejected', 'approved', 'legacy'];
+export const WWELL_IR_LIST_BUCKETS: readonly WwellIrListBucket[] = ['draft', 'in-progress', 'rejected', 'recalled', 'approved', 'legacy'];
 
 export const WWELL_IR_LIST_BUCKET_LABEL: Record<WwellIrListBucket, string> = {
-  active: 'Active',
-  'in-progress': 'In Progress',
+  draft: 'Draft',
+  // Non-breaking hyphen: the narrow chip wraps only before "(SAP)".
+  'in-progress': 'In\u2011Process (SAP)',
   rejected: 'Rejected',
+  recalled: 'Recalled',
   approved: 'Approved',
   legacy: 'Legacy',
 };
 
-/** Which bucket a record belongs to, from the SAP workflow columns on exad_gwd_ir_header: LEGACY → Legacy (even when
- *  published); approved → Approved;
- *  rejected / cancelled / recalled → Rejected; submitted and still moving → In Progress; never submitted
- *  (no workflow id, or a Draft status) → Active. */
+/** Which filter a record belongs to, from SAP's status on exad_gwd_ir_header alone (publish_flg is deliberately
+ *  ignored): LEGACY → Legacy; recalled → Recalled; rejected / cancelled → Rejected; approved → Approved; Draft, or
+ *  never submitted (no status and no workflow id) → Draft; anything else, including "Recall Pending" → In-Process. */
 export function irListBucket(ir: IntegratedRequirement): WwellIrListBucket {
   const text = ir.sapWfStatusText;
   if (isIrLegacy(text)) return 'legacy';
-  if (ir.status === 'approved' || (text !== null && SAP_APPROVED_STATUS_TEXT.test(text))) return 'approved';
-  if (text !== null && SAP_TERMINATED_STATUS_TEXT.test(text)) return 'rejected';
-  if (ir.sapWfId == null || text === null || /^draft$/i.test(text.trim())) return 'active';
-  return 'in-progress';
+  if (isSapWorkflowRecalled(text)) return 'recalled';
+  if (isSapWorkflowResubmittable(text)) return 'rejected';
+  if (text !== null && SAP_APPROVED_STATUS_TEXT.test(text)) return 'approved';
+  const isNeverSubmitted = text === null ? ir.sapWfId == null : /^\s*draft\s*$/i.test(text);
+  return isNeverSubmitted ? 'draft' : 'in-progress';
 }

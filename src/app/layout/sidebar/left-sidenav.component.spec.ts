@@ -42,6 +42,7 @@ describe('LeftSidenavComponent', () => {
     expect(labels).toEqual([
       'Home',
       'Integrated Requirements',
+      'WLDA',
       'Active Water Well',
       'Report',
       'Presentation',

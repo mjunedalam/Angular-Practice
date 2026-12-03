@@ -31,17 +31,17 @@
     </header>
 
     <div class="wwell-ir__filter-bar">
-      <div class="wwell-ir__status-chips" role="group" aria-label="Status filter">
+      <div class="wwell-status-chips" role="group" aria-label="Status filter">
         @for (status of statusChips; track status) {
           <button
             type="button"
-            class="wwell-ir__status-chip"
+            class="wwell-status-chip"
             [attr.data-status]="status"
-            [class.wwell-ir__status-chip--active]="isChipActive(status)"
+            [class.wwell-status-chip--active]="isChipActive(status)"
             (click)="selectChip(status)"
           >
-            <span class="wwell-ir__status-chip-label">{{ statusChipLabel(status) }}</span>
-            <span class="wwell-ir__status-chip-count">{{ statusChipCount(status) }}</span>
+            <span class="wwell-status-chip-label">{{ statusChipLabel(status) }}</span>
+            <span class="wwell-status-chip-count">{{ statusChipCount(status) }}</span>
           </button>
         }
       </div>
@@ -195,7 +195,7 @@
             }
           </div>
 
-          @if (shownDetailMode() === 'view') {
+          @if (shownDetailMode() === 'view' && ir.sapWfId !== null) {
             <aside class="wwell-ir__approval-sidebar">
               <app-wwell-approval-workflow-card
                 [ir]="ir"

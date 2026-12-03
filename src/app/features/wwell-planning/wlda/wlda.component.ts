@@ -10,14 +10,14 @@ import { ComponentCanDeactivate } from '@guards/unsaved-changes.guard';
 import { NotificationService } from '@shared/components/notification/notification.service';
 import { ActionConfirmDialogService } from '@shared/components/action-confirm-dialog/action-confirm-dialog.service';
 import { WwellApprovalWorkflowCardComponent } from '../shared/wwell-approvals/wwell-approval-workflow-card/wwell-approval-workflow-card.component';
-import { isSapWorkflowTerminal } from '../wwell-ir/wwell-ir.config';
+import { WWELL_IR_LIST_BUCKETS, WWELL_IR_LIST_BUCKET_LABEL, WwellIrListBucket, isSapWorkflowTerminal } from '../wwell-ir/wwell-ir.config';
 import { WldaStore } from './store/wlda.store';
 import { WldaUploadDialogComponent } from './wlda-upload-dialog/wlda-upload-dialog.component';
 import { WldaFormComponent } from './wlda-form/wlda-form.component';
 import { WldaSheetComponent } from './wlda-sheet/wlda-sheet.component';
 import { WLDA_STATUS_META } from './wlda.config';
 import { downloadWldaPdf } from './wlda-pdf.util';
-import { WLDA_EMPTY_DRAFT, draftOfLetter, statusOfLetter, viewOfDraft, viewOfLetter, isWldaLocked, hasLiveWldaWorkflow, wldaBadgeMeta, wldaCode, wldaLinkLabel, wldaKey, wldaWellName } from './wlda.util';
+import { WLDA_EMPTY_DRAFT, draftOfLetter, statusOfLetter, viewOfDraft, viewOfLetter, isWldaLocked, hasLiveWldaWorkflow, wldaBadgeMeta, wldaCode, wldaLinkLabel, wldaKey, wldaListBucket, wldaWellName } from './wlda.util';
 import { WWELL_SAP_PROGRESS, wwellSapActivity } from '../shared/wwell-sap-progress.config';
 
 @Component({
@@ -35,15 +35,27 @@ export class WldaComponent implements ComponentCanDeactivate {
   private readonly dialog = inject(MatDialog);
 
   protected readonly searchTerm = signal('');
+  /** The one status filter showing; a letter lives in exactly one (see wldaListBucket). */
+  protected readonly bucketFilter = signal<WwellIrListBucket>('draft');
+  protected readonly statusChips = WWELL_IR_LIST_BUCKETS;
+  protected readonly statusChipLabels = WWELL_IR_LIST_BUCKET_LABEL;
   protected readonly downloading = signal(false);
   protected readonly statusMeta = WLDA_STATUS_META;
   /** Sticky like the IR page: rows open in 'edit' until a row's eye icon (or the View toggle) switches to read-only. */
   protected readonly detailMode = signal<'view' | 'edit'>('edit');
   protected readonly viewTab = signal<'details' | 'letter'>('details');
 
+  protected readonly bucketCounts = computed(() => {
+    const buckets = this.store.letters().map(wldaListBucket);
+    return new Map(this.statusChips.map(chip => [chip, buckets.filter(bucket => bucket === chip).length]));
+  });
+
+  /** The letters of the showing filter, before the search narrows them. */
+  protected readonly bucketLetters = computed(() => this.store.letters().filter(letter => wldaListBucket(letter) === this.bucketFilter()));
+
   protected readonly rows = computed(() => {
     const term = this.searchTerm().trim().toLowerCase();
-    const letters = this.store.letters();
+    const letters = this.bucketLetters();
     if (!term) return letters;
     return letters.filter(letter => [wldaCode(letter.ltrId), wldaWellName(letter)].some(value => value.toLowerCase().includes(term)));
   });
@@ -95,6 +107,9 @@ export class WldaComponent implements ComponentCanDeactivate {
     const letter = this.store.selectedLetter();
     return letter ? this.status(letter) : this.statusMeta[view.status];
   });
+
+  /** A letter that was never submitted has no SAP workflow, so no approval panel. */
+  protected readonly showsApproval = computed(() => !this.store.draft() && (this.store.selectedLetter()?.sapWfId ?? null) !== null);
 
   /** Nothing else may be opened while an SAP workflow action is running. */
   canDeactivate(): boolean {
@@ -168,6 +183,18 @@ export class WldaComponent implements ComponentCanDeactivate {
     return wldaKey(letter) === this.store.selectedKey();
   }
 
+  /** Switches the filter and opens the first letter of the new list, as the IR page does. */
+  protected selectChip(bucket: WwellIrListBucket): void {
+    if (bucket === this.bucketFilter()) return;
+    this.guardUnsaved(() => {
+      this.bucketFilter.set(bucket);
+      this.deselected.set(false);
+      const first = this.rows()[0];
+      if (first) this.open(wldaKey(first));
+      else this.store.select(null);
+    });
+  }
+
   protected select(letter: WldaLetter): void {
     this.guardUnsaved(() => {
       this.deselected.set(false);
@@ -236,6 +263,8 @@ export class WldaComponent implements ComponentCanDeactivate {
   protected newDraft(): void {
     this.guardUnsaved(() => {
       this.deselected.set(false);
+      // The new letter is a Draft: show the list it will land in.
+      this.bucketFilter.set('draft');
       this.store.startDraft();
     });
   }
@@ -252,6 +281,9 @@ export class WldaComponent implements ComponentCanDeactivate {
     const status = statusOfLetter(letter);
     return status === 'draft' || status === 'rejected';
   });
+
+  /** A letter saved without remarks (before they became mandatory) needs them before it can be submitted. */
+  protected readonly lacksRemarks = computed(() => !String(this.store.selectedLetter()?.ltrRmks ?? '').trim());
 
   /** Recall replaces Submit once SAP has the workflow, but only while it is still live (nothing left to pull back otherwise). */
   protected readonly canRecall = computed(() => {

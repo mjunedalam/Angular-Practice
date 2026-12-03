@@ -4,8 +4,8 @@
  * own: the well name, number, depth and so on are read from its plan.
  */
 
-/** `draft` = saved, not yet sent to SAP; `submitted` = SAP workflow in progress; `approved` = SAP APPROVED; `rejected` = SAP Rejected/Cancelled/Recalled. */
-export type WldaStatus = 'draft' | 'submitted' | 'approved' | 'rejected';
+/** `draft` = saved, not yet sent to SAP; `submitted` = SAP workflow in progress; `approved` = SAP APPROVED; `rejected` = SAP Rejected/Cancelled/Recalled; `legacy` = carried over with SAP_WF_STATUS "LEGACY". */
+export type WldaStatus = 'draft' | 'submitted' | 'approved' | 'rejected' | 'legacy';
 
 /** One row of `GET /planning/api/v1/wlda-letters` — the letter columns plus its joined plan columns. */
 export interface WldaLetter {

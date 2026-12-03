@@ -10,7 +10,7 @@ import {
   WldaWorkflowRow,
 } from '@models/wwell-planning/wlda.model';
 import { ApprovalChainStep, ApprovalStepStatus } from '@models/wwell-planning/wwell-planning.model';
-import { isSapWorkflowTerminal } from '../wwell-ir/wwell-ir.config';
+import { WwellIrListBucket, isIrLegacy, isSapWorkflowRecalled, isSapWorkflowTerminal } from '../wwell-ir/wwell-ir.config';
 import { WWELL_STATUS_COLORS, WwellStatusMeta, wwellStatusMeta } from '../shared/wwell-status.config';
 import { WLDA_SAP_WF_STATUS_DRAFT, WLDA_STATUS_META } from './wlda.config';
 
@@ -88,8 +88,8 @@ export type WldaErrorKey = keyof WldaDraft;
 export type WldaFieldErrors = Readonly<Partial<Record<WldaErrorKey, string>>>;
 
 /**
- * Problems with the draft keyed by the field they belong to (first problem per field). The starred
- * fields are only required when creating: in edit mode the well and location are locked.
+ * Problems with the draft keyed by the field they belong to (first problem per field). Remarks is
+ * always required; the other starred fields only when creating, as edit mode locks the well and location.
  */
 export function wldaFieldErrors(draft: WldaDraft, mode: 'create' | 'edit' = 'create', plan: WldaPrewap | null = null): WldaFieldErrors {
   const errors: Partial<Record<WldaErrorKey, string>> = {};
@@ -119,7 +119,9 @@ export function wldaFieldErrors(draft: WldaDraft, mode: 'create' | 'edit' = 'cre
   if (zone && (!INTEGER.test(zone) || Number(zone) < WLDA_MIN_UTM_ZONE || Number(zone) > WLDA_MAX_UTM_ZONE)) {
     add('svUtmZn', `Zone must be a whole number from ${WLDA_MIN_UTM_ZONE} to ${WLDA_MAX_UTM_ZONE}.`);
   }
-  if (utf8Bytes(draft.ltrRmks) > WLDA_MAX_REMARKS_BYTES) {
+  if (draft.ltrRmks.trim() === '') {
+    add('ltrRmks', 'Remarks is required.');
+  } else if (utf8Bytes(draft.ltrRmks) > WLDA_MAX_REMARKS_BYTES) {
     add('ltrRmks', `Remarks must be at most ${WLDA_MAX_REMARKS_BYTES} bytes.`);
   }
   return errors;
@@ -171,11 +173,22 @@ export function isApprovalChainComplete(chain: readonly ApprovalChainStep[]): bo
 
 export function statusOfLetter(letter: Pick<WldaLetter, 'sapWfStatus'>): WldaStatus {
   const text = letter.sapWfStatus?.trim().toUpperCase() ?? '';
+  if (isIrLegacy(text)) return 'legacy';
   if (text === 'APPROVED') return 'approved';
   if (text === '' || text === 'DRAFT') return 'draft';
   if (/REJECT|CANCEL|RECALL(?!\s*PENDING)/.test(text)) return 'rejected';
   if (isSapApprovalText(text)) return 'approved';
   return 'submitted';
+}
+
+/** Which list filter a letter belongs to — the same filters and rules as the IR list (see irListBucket). */
+export function wldaListBucket(letter: Pick<WldaLetter, 'sapWfId' | 'sapWfStatus'>): WwellIrListBucket {
+  const status = statusOfLetter(letter);
+  if (status === 'rejected') return isSapWorkflowRecalled(letter.sapWfStatus) ? 'recalled' : 'rejected';
+  if (status === 'submitted') return 'in-progress';
+  if (status !== 'draft') return status;
+  // A workflow id with no status yet was submitted.
+  return !letter.sapWfStatus?.trim() && letter.sapWfId != null ? 'in-progress' : 'draft';
 }
 
 /** The status badge: SAP's own text, coloured by what it means. As on the IR, "Approved" with a step still unfinished
@@ -184,7 +197,7 @@ export function wldaBadgeMeta(letter: Pick<WldaLetter, 'sapWfStatus'>, chain: re
   const category = statusOfLetter(letter);
   const meta = WLDA_STATUS_META[category];
   const sapText = letter.sapWfStatus?.trim();
-  if (category === 'draft' || !sapText) return meta;
+  if (category === 'draft' || category === 'legacy' || !sapText) return meta;
   if (category !== 'approved') return { ...meta, label: sapText };
   return isApprovalChainComplete(chain) ? meta : wwellStatusMeta(sapText, WWELL_STATUS_COLORS.amber);
 }
@@ -194,10 +207,11 @@ export function hasLiveWldaWorkflow(letter: Pick<WldaLetter, 'sapWfId' | 'sapWfS
   return letter.sapWfId != null && !isSapWorkflowTerminal(letter.sapWfStatus);
 }
 
-/** A submitted or approved letter is read-only: editing it first resets it to Draft, with the user's consent, and it
+/** A submitted, approved or legacy letter is read-only: editing it first resets it to Draft, with the user's consent, and it
  *  must then be routed for approval again (same rule as the IR, see isIrLockedForEdit). */
 export function isWldaLocked(letter: Pick<WldaLetter, 'sapWfId' | 'sapWfStatus'>): boolean {
-  return letter.sapWfId != null || statusOfLetter(letter) === 'approved';
+  const status = statusOfLetter(letter);
+  return letter.sapWfId != null || status === 'approved' || status === 'legacy';
 }
 
 /** The edit draft starts from the saved letter's own values; coordinates are shown but not editable. */

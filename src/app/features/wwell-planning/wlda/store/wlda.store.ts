@@ -35,6 +35,7 @@ import {
   isSapApprovalText,
   findPlanForWell,
   isWldaLocked,
+  statusOfLetter,
   validateWldaDraft,
   wldaFieldErrors,
   wldaCode,
@@ -317,7 +318,8 @@ export const WldaStore = signalStore(
     /** Shows SAP's latest status on the letter and returns the write, so the list and the database follow SAP.
      *  `isForced` writes even when the screen already shows it. */
     function syncStatus(letter: WldaLetter, statusText: string, chain: readonly ApprovalChainStep[], isForced = false): Observable<unknown> {
-      if (wldaKey(letter) === reopeningKey) return of(null);
+      // LEGACY stays until the user reopens the letter: a SAP reply must not overwrite it.
+      if (wldaKey(letter) === reopeningKey || statusOfLetter(letter) === 'legacy') return of(null);
       const text = statusText?.trim();
       // A blank text says nothing new.
       if (!text) return of(null);

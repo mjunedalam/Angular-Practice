@@ -14,7 +14,7 @@ describe('wlda.util', () => {
     reservoir: 'UER',
     wellType: 'Drilling Water Supply',
     totalDepth: '3000',
-    svXutmCord: '512345.67', svYutmCord: '2712345.5', svUtmZn: '38' };
+    svXutmCord: '512345.67', svYutmCord: '2712345.5', svUtmZn: '38', ltrRmks: 'r' };
 
   it('requires every starred field when creating', () => {
     const errors = validateWldaDraft(WLDA_EMPTY_DRAFT);
@@ -23,9 +23,10 @@ describe('wlda.util', () => {
     expect(errors).toContain('East (X) is required.');
   });
 
-  it('only requires the plan when editing, where the well and location are locked', () => {
-    expect(validateWldaDraft(WLDA_EMPTY_DRAFT, 'edit')).toEqual(['This letter has no pre-well plan.']);
-    expect(validateWldaDraft({ ...WLDA_EMPTY_DRAFT, prewapSeq: 5001 }, 'edit')).toEqual([]);
+  it('requires only the plan and remarks when editing, where the well and location are locked', () => {
+    expect(validateWldaDraft(WLDA_EMPTY_DRAFT, 'edit')).toEqual(['This letter has no pre-well plan.', 'Remarks is required.']);
+    expect(validateWldaDraft({ ...WLDA_EMPTY_DRAFT, prewapSeq: 5001, ltrRmks: 'r' }, 'edit')).toEqual([]);
+    expect(validateWldaDraft({ ...WLDA_EMPTY_DRAFT, prewapSeq: 5001, ltrRmks: '  ' }, 'edit')).toEqual(['Remarks is required.']);
   });
 
   it('accepts a fully valid draft that matches a plan', () => {

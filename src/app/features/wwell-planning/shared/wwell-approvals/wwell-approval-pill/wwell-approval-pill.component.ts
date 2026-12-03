@@ -27,7 +27,7 @@ const POPOVER_EXIT_MS = 140;
 })
 export class WwellApprovalPillComponent {
   readonly approval = input.required<Pick<IntegratedRequirement, 'chain' | 'sapWfId'>>();
-  /** Null = no status known yet: the pill shows only the ring, muted. */
+  /** Null = no status known yet: the pill shows only the ring, muted. Without a workflow id only this status is shown. */
   readonly status = input<WwellStatusMeta | null>(null);
   readonly loading = input(false);
   /** What is still running for this record (see wwellSapActivity). */

@@ -110,7 +110,7 @@
     </button>
     @if (isLegacy()) {
       <p class="ir-details__approval-note">Legacy record &mdash; open it for editing before requesting approval.</p>
-    } @else if (!canRequestApproval()) {
+    } @else if (ir().sapWfId !== null) {
       <p class="ir-details__approval-note">Already submitted &mdash; see the approval workflow panel for status.</p>
     }
   </section>

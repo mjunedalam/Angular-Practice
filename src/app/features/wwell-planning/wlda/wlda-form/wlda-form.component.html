@@ -120,8 +120,8 @@
   </fieldset>
 
   <label [class.wf__field--modified]="changed('ltrRmks')" class="wf__field">
-    <span class="wf__label">Remarks</span>
-    <textarea class="wf__control wf__control--area" rows="4" [value]="draft().ltrRmks" (input)="setText('ltrRmks', $event)" (blur)="touch('ltrRmks')"></textarea>
+    <span class="wf__label">Remarks <i>*</i></span>
+    <textarea class="wf__control wf__control--area" rows="4" [value]="draft().ltrRmks" (input)="setText('ltrRmks', $event)" aria-required="true" (blur)="touch('ltrRmks')"></textarea>
     @if (errorOf('ltrRmks'); as message) {<span class="wf__error" role="alert">{{ message }}</span>}
   </label>
 

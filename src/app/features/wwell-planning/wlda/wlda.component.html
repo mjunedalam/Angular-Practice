@@ -3,12 +3,28 @@
     <header class="wlda__header">
       <div class="wlda__heading">
         <h1 class="wlda__title">WLDA</h1>
-        <span class="wlda__count">{{ store.letters().length }}</span>
+        <span class="wlda__count">{{ bucketLetters().length }}</span>
       </div>
       <button type="button" mat-flat-button color="primary" class="wlda__new-btn" [disabled]="store.loading()" (click)="newDraft()">
         <span class="wlda__new-inner"><mat-icon aria-hidden="true">add</mat-icon>New WLDA</span>
       </button>
     </header>
+
+    <div class="wwell-status-chips" role="group" aria-label="Status filter">
+      @for (status of statusChips; track status) {
+        <button
+          type="button"
+          class="wwell-status-chip"
+          [attr.data-status]="status"
+          [class.wwell-status-chip--active]="bucketFilter() === status"
+          [attr.aria-pressed]="bucketFilter() === status"
+          (click)="selectChip(status)"
+        >
+          <span class="wwell-status-chip-label">{{ statusChipLabels[status] }}</span>
+          <span class="wwell-status-chip-count">{{ bucketCounts().get(status) }}</span>
+        </button>
+      }
+    </div>
 
     <label class="wlda__search">
       <mat-icon class="wlda__search-icon">search</mat-icon>
@@ -30,7 +46,7 @@
       </div>
     } @else if (rows().length === 0) {
       <div class="wlda__status">
-        {{ store.letters().length === 0 ? 'No WLDA letters yet. Create one to get started.' : 'No letters match your search.' }}
+        {{ store.letters().length === 0 ? 'No WLDA letters yet. Create one to get started.' : 'No letters match your search or filter.' }}
       </div>
     } @else {
       <ul class="wlda__list" aria-label="WLDA letters">
@@ -166,7 +182,7 @@
           }
           @if (store.mode() === 'edit' || store.mode() === 'view') {
             @if (canSubmit() || isSubmitting()) {
-              <button type="button" class="wlda__save" [attr.title]="'Send this letter to the SAP approval workflow'" [disabled]="isSapBusy()" [attr.aria-busy]="isSubmitting()" (click)="submit()">
+              <button type="button" class="wlda__save" [attr.title]="lacksRemarks() ? 'Add remarks and save before submitting' : 'Send this letter to the SAP approval workflow'" [disabled]="isSapBusy() || lacksRemarks()" [attr.aria-busy]="isSubmitting()" (click)="submit()">
                 @if (isSubmitting()) {
                   <mat-spinner diameter="16" />
                 } @else {
@@ -186,7 +202,7 @@
         </p>
       }
 
-      <div class="wlda__panes" [class.wlda__panes--single]="!store.draft()" [attr.inert]="isSubmitting() ? '' : null">
+      <div class="wlda__panes" [class.wlda__panes--single]="showsApproval()" [class.wlda__panes--solo]="!store.draft() && !showsApproval()" [attr.inert]="isSubmitting() ? '' : null">
         @if (store.draft(); as draft) {
           <div class="wlda__pane wlda__pane--form">
             <app-wlda-form
@@ -240,7 +256,7 @@
             </div>
           }
         </div>
-        @if (!store.draft()) {
+        @if (showsApproval()) {
           <aside class="wlda__approval">
             <app-wwell-approval-workflow-card [ir]="approval()" [loading]="store.approvalLoading()" [activity]="approvalActivity()" (refresh)="refreshApproval()" />
           </aside>

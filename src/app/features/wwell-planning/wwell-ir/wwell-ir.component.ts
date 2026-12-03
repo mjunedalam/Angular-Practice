@@ -121,7 +121,7 @@ export class WwellIrComponent implements OnInit, OnDestroy, ComponentCanDeactiva
   protected readonly viewTab = signal<WwellIrViewTab>('details');
 
   /** The one list bucket showing: a record lives in exactly one (see irListBucket), so counts never overlap. */
-  protected readonly bucketFilter = signal<WwellIrListBucket>('active');
+  protected readonly bucketFilter = signal<WwellIrListBucket>('draft');
   protected readonly statusChips = WWELL_IR_LIST_BUCKETS;
 
   // Scoped by the bucket only (not the search term) so every chip's count stays stable while typing.
