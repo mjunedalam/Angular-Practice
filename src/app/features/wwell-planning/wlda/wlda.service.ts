@@ -12,7 +12,7 @@ interface WldaPrewapRow {
   readonly wPrimHid?: string | null;
   readonly wNum?: string | null;
   readonly wellType?: string | null;
-  readonly tdMd?: number | null;
+  readonly targetDpth?: number | null;
   readonly targetForm?: string | null;
   readonly gospAreaPlant?: string | null;
   readonly svUtmZn?: number | null;
@@ -74,7 +74,7 @@ function toPrewap(row: WldaPrewapRow): WldaPrewap {
     wPrimHid: row.wPrimHid ?? null,
     wNum: row.wNum ?? null,
     wellType: row.wellType ?? null,
-    tdMd: row.tdMd ?? null,
+    targetDpth: row.targetDpth ?? null,
     targetForm: row.targetForm ?? null,
     gospAreaPlant: row.gospAreaPlant ?? null,
     svUtmZn: row.svUtmZn ?? null,

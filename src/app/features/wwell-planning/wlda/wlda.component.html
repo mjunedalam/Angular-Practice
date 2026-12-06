@@ -214,6 +214,7 @@
               [wellNumberOptions]="wellNumberOptions()"
               [mode]="store.mode() === 'create' ? 'create' : 'edit'"
               [attachments]="letterView.attachments"
+              [distribution]="store.distribution()"
               (patch)="store.patchDraft($event)"
               (linkWell)="store.linkWell($event)"
               (filesPicked)="uploadPicked($event)"

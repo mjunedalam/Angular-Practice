@@ -45,6 +45,44 @@ app-wlda-form * {
   }
 }
 
+// Stays at the top of the panel while the options scroll under it.
+.wf-select-search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.85rem;
+  background: var(--wp-surface);
+  border-bottom: 1px solid var(--wp-line);
+  color: tokens.$muted;
+
+  .mat-icon {
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+    flex-shrink: 0;
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    font: inherit;
+    font-size: tokens.$text-sm;
+    color: var(--wp-ink);
+  }
+}
+
+.wf-select-search__empty {
+  padding: 0.6rem 0.85rem;
+  font-size: tokens.$text-sm;
+  color: tokens.$muted;
+}
+
 .wf {
   display: flex;
   flex-direction: column;
@@ -415,6 +453,39 @@ app-wlda-form * {
     height: 0.9rem;
     font-size: 0.9rem;
   }
+}
+
+// Read-only recipient list: scrolls inside its own box so the form keeps its length.
+.wf__dist {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  max-height: 9.5rem;
+  margin: 0;
+  padding: 0.5rem 0.7rem 0.5rem 1.6rem;
+  overflow-y: auto;
+  font-size: tokens.$text-sm;
+  line-height: 1.35;
+  color: var(--wp-ink);
+  background: tokens.$surface-alt;
+  border: 1px solid tokens.$border;
+  border-radius: tokens.$radius-btn;
+
+  li::marker {
+    color: tokens.$subtle;
+  }
+
+  &:focus-visible {
+    @include tokens.focus-ring;
+  }
+}
+
+.wf__count {
+  margin-left: 0.4rem;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+  color: tokens.$muted;
 }
 
 .wf__file-tag {

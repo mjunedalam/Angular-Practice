@@ -30,7 +30,10 @@ export const WLDA_FORM_NUMBER = 'Aramco Form 6208(9/93)';
 export const WLDA_TO_LINE =
   'Director, Exploration & Oil Drilling Engineering Department R-R-32-1, Floor 1, D Wing, Dhahran Heights Portable (Bldg. 9171) Dhahran';
 
-/** Placeholders until the SAP workflow chain and the distribution list are wired in. */
+/** `LKUP_NAME` in the dropdown lookup table that holds the letter's distribution list, one row per recipient. */
+export const WLDA_DISTRIBUTION_MENU = 'wlda_distribution_menu';
+
+/** Shown while the SAP workflow chain is empty, or when the distribution lookup holds no recipients. */
 export const WLDA_WORKFLOW_PLACEHOLDER = 'SAP approval workflow steps will appear here.';
 export const WLDA_DISTRIBUTION_PLACEHOLDER = 'Distribution list to be provided.';
 export const WLDA_WORKFLOW_COLUMNS: readonly string[] = ['Name', 'Title', 'Status', 'Approved Date'];

@@ -64,8 +64,8 @@ export class WldaComponent implements ComponentCanDeactivate {
   protected readonly view = computed<WldaLetterView | null>(() => {
     const draft = this.store.draft();
     const letter = this.store.selectedLetter();
-    if (letter) return viewOfLetter(letter, this.store.storedAttachments(), draft, this.store.approvalChain());
-    return draft ? viewOfDraft(draft, this.store.draftPlan()) : null;
+    if (letter) return viewOfLetter(letter, this.store.storedAttachments(), draft, this.store.approvalChain(), this.store.distribution());
+    return draft ? viewOfDraft(draft, this.store.draftPlan(), this.store.distribution()) : null;
   });
 
   /** What "changed" is measured against: the saved letter while editing, a blank draft while creating. */
@@ -334,8 +334,32 @@ export class WldaComponent implements ComponentCanDeactivate {
   }
 
   protected save(): void {
-    if (this.store.mode() === 'create') this.store.createLetter();
+    // The location is only written on create; an edit cannot change it, so there is nothing to confirm.
+    if (this.store.mode() === 'create') this.confirmLocationThenCreate();
     else this.store.updateLetter();
+  }
+
+  private confirmLocationThenCreate(): void {
+    const draft = this.store.draft();
+    if (!draft) return;
+    this.confirmDialog
+      .open({
+        title: 'Confirm the approved location',
+        subtitle: 'Please check these coordinates carefully. Are they correct?',
+        rows: [
+          { label: 'Well', value: draft.waterWellName.trim() || '—' },
+          { label: 'North (Y)', value: draft.svYutmCord.trim() || '—' },
+          { label: 'East (X)', value: draft.svXutmCord.trim() || '—' },
+          { label: 'UTM Zone', value: draft.svUtmZn.trim() || '—' },
+        ],
+        confirmLabel: 'Confirm & Save',
+        cancelLabel: 'Go Back',
+        severity: 'warning',
+        hint: 'The location cannot be changed after the letter is created.',
+      })
+      .subscribe(confirmed => {
+        if (confirmed) this.store.createLetter();
+      });
   }
 
   /** Downloads the letter as the sheet shows it (an unsaved draft downloads as a draft), after reading SAP's latest
@@ -360,7 +384,7 @@ export class WldaComponent implements ComponentCanDeactivate {
     const attachments = this.store.storedAttachments();
     const draft = this.store.draft();
     const latest = await this.store.syncApprovalStatus(letter);
-    return viewOfLetter(latest.letter, attachments, draft, latest.chain);
+    return viewOfLetter(latest.letter, attachments, draft, latest.chain, this.store.distribution());
   }
 
   /** Each picked file gets its own upload dialog, one after another: a saved letter uploads now, a new one stages the file for Create. */

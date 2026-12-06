@@ -34,7 +34,6 @@ export const WLDA_EMPTY_DRAFT: WldaDraft = {
   totalDepth: '',
   cathodicProtection: false,
   businessLine: 'BI 60',
-  distribution: '',
   svXutmCord: '',
   svYutmCord: '',
   svUtmZn: '',
@@ -224,7 +223,7 @@ export function draftOfLetter(letter: WldaLetter): WldaDraft {
     wellNumber: textOf(letter.wNum),
     reservoir: textOf(letter.targetForm),
     wellType: textOf(letter.wellType),
-    totalDepth: textOf(letter.tdMd),
+    totalDepth: textOf(letter.targetDpth),
     cathodicProtection: cathodicOf(letter.cathodicProtectFlg) === true,
     svXutmCord: textOf(letter.svXutmCord),
     svYutmCord: textOf(letter.svYutmCord),
@@ -235,13 +234,14 @@ export function draftOfLetter(letter: WldaLetter): WldaDraft {
   };
 }
 
-/** The update proc rewrites the SAP columns too, so they are echoed back unchanged. */
+/** The update proc rewrites the SAP columns and the cathodic flag too, so they are echoed back unchanged. */
 export function toWldaUpdatePayload(draft: WldaDraft, letter: WldaLetter): WldaUpdatePayload {
   return {
     ltrRmks: draft.ltrRmks.trim() || null,
     sapWfId: letter.sapWfId,
     sapWfStatus: letter.sapWfStatus,
     sapWfAprvDt: letter.sapWfAprvDt,
+    cathodicProtectFlg: letter.cathodicProtectFlg,
   };
 }
 
@@ -262,14 +262,14 @@ export function findPlanForWell(prewaps: readonly WldaPrewap[], field: string, w
 }
 
 function baseView(
-  source: Pick<WldaPrewap, 'wPrimHid' | 'wNum' | 'wellType' | 'targetForm' | 'tdMd' | 'gospAreaPlant'> | null,
+  source: Pick<WldaPrewap, 'wPrimHid' | 'wNum' | 'wellType' | 'targetForm' | 'targetDpth' | 'gospAreaPlant'> | null,
 ): Pick<WldaLetterView, 'field' | 'wellNumber' | 'wellType' | 'reservoir' | 'totalDepth' | 'gosp'> {
   return {
     field: textOf(source?.wPrimHid),
     wellNumber: textOf(source?.wNum),
     wellType: textOf(source?.wellType),
     reservoir: textOf(source?.targetForm),
-    totalDepth: textOf(source?.tdMd),
+    totalDepth: textOf(source?.targetDpth),
     gosp: textOf(source?.gospAreaPlant),
   };
 }
@@ -278,7 +278,7 @@ function pendingAttachments(files: readonly File[]): WldaAttachment[] {
   return files.map((file, index) => ({ key: null, name: file.name, pendingIndex: index }));
 }
 
-export function viewOfDraft(draft: WldaDraft, plan: WldaPrewap | null): WldaLetterView {
+export function viewOfDraft(draft: WldaDraft, plan: WldaPrewap | null, distribution: readonly string[] = []): WldaLetterView {
   return {
     code: 'New WLDA',
     status: 'draft',
@@ -297,7 +297,7 @@ export function viewOfDraft(draft: WldaDraft, plan: WldaPrewap | null): WldaLett
     remarks: draft.ltrRmks,
     attachments: pendingAttachments(draft.files),
     workflow: [],
-    distribution: draft.distribution.split('\n').map(line => line.trim()).filter(line => line !== ''),
+    distribution,
   };
 }
 
@@ -314,6 +314,7 @@ export function viewOfLetter(
   stored: readonly WldaAttachment[],
   draft: WldaDraft | null = null,
   chain: readonly ApprovalChainStep[] = [],
+  distribution: readonly string[] = [],
 ): WldaLetterView {
   const visibleStored = draft ? stored.filter(file => !draft.removedKeys.includes(file.key ?? '')) : stored;
   return {
@@ -330,6 +331,6 @@ export function viewOfLetter(
     remarks: draft ? draft.ltrRmks : textOf(letter.ltrRmks),
     attachments: [...visibleStored, ...pendingAttachments(draft?.files ?? [])],
     workflow: workflowRowsOf(chain),
-    distribution: [],
+    distribution,
   };
 }

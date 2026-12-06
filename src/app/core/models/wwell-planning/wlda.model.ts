@@ -23,7 +23,7 @@ export interface WldaLetter {
   readonly wPrimHid: string | null;
   readonly wNum: string | null;
   readonly wellType: string | null;
-  readonly tdMd: number | null;
+  readonly targetDpth: number | null;
   readonly targetForm: string | null;
   readonly gospAreaPlant: string | null;
   readonly currentFlg: string | null;
@@ -37,7 +37,7 @@ export interface WldaPrewap {
   readonly wPrimHid: string | null;
   readonly wNum: string | null;
   readonly wellType: string | null;
-  readonly tdMd: number | null;
+  readonly targetDpth: number | null;
   readonly targetForm: string | null;
   readonly gospAreaPlant: string | null;
   readonly svUtmZn: number | null;
@@ -58,12 +58,13 @@ export interface WldaCreatePayload {
   readonly cathodicProtectFlg: 'Y' | 'N';
 }
 
-/** Body of `PUT .../wlda-letters/{ltrId}` — the update proc writes all four, so unchanged SAP columns are echoed back. */
+/** Body of `PUT .../wlda-letters/{ltrId}` — the update proc writes all five, so unchanged columns are echoed back. */
 export interface WldaUpdatePayload {
   readonly ltrRmks: string | null;
   readonly sapWfId: number | null;
   readonly sapWfStatus: string | null;
   readonly sapWfAprvDt: string | null;
+  readonly cathodicProtectFlg: string | null;
 }
 
 export interface WldaCreateResult {
@@ -87,8 +88,6 @@ export interface WldaDraft {
   readonly cathodicProtection: boolean;
   /** The BI toggle on the create form. Not saved: there is no column for it. */
   readonly businessLine: WldaBusinessLine;
-  /** Distribution list, one entry per line — shown on the letter only; no column for it either. */
-  readonly distribution: string;
   /** SV_XUTM_CORD — East (X), NUMBER(8,2). */
   readonly svXutmCord: string;
   /** SV_YUTM_CORD — North (Y), NUMBER(9,2). */
@@ -140,6 +139,6 @@ export interface WldaLetterView {
   readonly attachments: readonly WldaAttachment[];
   /** Empty until the SAP workflow is wired in; the sheet and the PDF show a placeholder meanwhile. */
   readonly workflow: readonly WldaWorkflowRow[];
-  /** Empty until the distribution list is provided; shown as a placeholder meanwhile. */
+  /** The recipients printed on the letter: the `wlda_distribution_menu` lookup list, the same for every letter. */
   readonly distribution: readonly string[];
 }

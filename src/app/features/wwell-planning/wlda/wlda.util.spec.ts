@@ -1,9 +1,9 @@
 import { ApprovalChainStep } from '@models/wwell-planning/wwell-planning.model';
 import { WldaLetter } from '@models/wwell-planning/wlda.model';
 import { WLDA_STATUS_META } from './wlda.config';
-import { WLDA_EMPTY_DRAFT, hasLiveWldaWorkflow, statusOfLetter, wldaBadgeMeta, findPlanForWell, draftOfLetter, isWldaDraftDirty, toWldaCreatePayload, toWldaUpdatePayload, validateWldaDraft, viewOfLetter, wldaS3Prefix, wldaWellName } from './wlda.util';
+import { WLDA_EMPTY_DRAFT, hasLiveWldaWorkflow, statusOfLetter, wldaBadgeMeta, findPlanForWell, draftOfLetter, isWldaDraftDirty, toWldaCreatePayload, toWldaUpdatePayload, validateWldaDraft, viewOfDraft, viewOfLetter, wldaS3Prefix, wldaWellName } from './wlda.util';
 
-const plan = { prewapSeq: 5001, wPrimHid: 'HAIL', wNum: '601', wellType: null, tdMd: 3000, targetForm: null, gospAreaPlant: null, svUtmZn: 38 };
+const plan = { prewapSeq: 5001, wPrimHid: 'HAIL', wNum: '601', wellType: null, targetDpth: 3000, targetForm: null, gospAreaPlant: null, svUtmZn: 38 };
 
 describe('wlda.util', () => {
   const valid = {
@@ -84,7 +84,7 @@ describe('wlda.util edit helpers', () => {
   const letter = {
     prewapSeq: 5001, ltrId: 7, svXutmCord: 512345.67, svYutmCord: 2712345.5, svUtmZn: 38, ltrRmks: 'old',
     sapWfId: 9, sapWfStatus: 'APPROVED', sapWfAprvDt: '2026-02-25', epCrDataDt: null, epCrDataCd: null,
-    wPrimHid: 'HAIL', wNum: '601', wellType: null, tdMd: 3000, targetForm: null, gospAreaPlant: null, currentFlg: 'Y', cathodicProtectFlg: 'Y',
+    wPrimHid: 'HAIL', wNum: '601', wellType: null, targetDpth: 3000, targetForm: null, gospAreaPlant: null, currentFlg: 'Y', cathodicProtectFlg: 'Y',
   };
 
   it.each([['Y', true], ['N', false], [null, null]])('ticks the saved letter from its cathodic flag %s', (cathodicProtectFlg, ticked) => {
@@ -99,7 +99,7 @@ describe('wlda.util edit helpers', () => {
 
   it('echoes the SAP columns back on update so the proc does not wipe them', () => {
     const payload = toWldaUpdatePayload({ ...draftOfLetter(letter), ltrRmks: 'new' }, letter);
-    expect(payload).toEqual({ ltrRmks: 'new', sapWfId: 9, sapWfStatus: 'APPROVED', sapWfAprvDt: '2026-02-25' });
+    expect(payload).toEqual({ ltrRmks: 'new', sapWfId: 9, sapWfStatus: 'APPROVED', sapWfAprvDt: '2026-02-25', cathodicProtectFlg: 'Y' });
   });
 
   it('is dirty only after a real change', () => {
@@ -107,6 +107,16 @@ describe('wlda.util edit helpers', () => {
     expect(isWldaDraftDirty(draft, letter)).toBe(false);
     expect(isWldaDraftDirty({ ...draft, ltrRmks: 'changed' }, letter)).toBe(true);
     expect(isWldaDraftDirty({ ...draft, removedKeys: ['k'] }, letter)).toBe(true);
+  });
+
+  it('prints the lookup distribution list on a saved letter and on an unsaved draft', () => {
+    const recipients = ['Manager, APED, R-E3895, Abqaiq', 'PE Well Files, R-3895, Abqaiq'];
+    expect(viewOfLetter(letter, [], null, [], recipients).distribution).toEqual(recipients);
+    expect(viewOfDraft(WLDA_EMPTY_DRAFT, null, recipients).distribution).toEqual(recipients);
+  });
+
+  it('has no distribution until the lookup list is loaded', () => {
+    expect(viewOfLetter(letter, []).distribution).toEqual([]);
   });
 
   it('hides removed stored files and appends pending ones while editing', () => {

@@ -28,11 +28,30 @@
       placeholder="Select a water well to populate the fields"
       aria-labelledby="wf-link"
       (selectionChange)="setLink($event)"
-      (closed)="touch('prewapSeq')"
+      (openedChange)="onLinkOpened($event)"
     >
-      <mat-option value="">None</mat-option>
-      @for (option of linkOptions(); track option.prewapSeq) {
+      <div class="wf-select-search">
+        <mat-icon aria-hidden="true">search</mat-icon>
+        <input
+          #linkSearchInput
+          type="text"
+          autocomplete="off"
+          placeholder="Search water well"
+          aria-label="Search water well"
+          [value]="linkSearch()"
+          (input)="searchLinks($event)"
+          (click)="$event.stopPropagation()"
+          (keydown)="onLinkSearchKey($event)"
+        />
+      </div>
+      @if (!linkSearch()) {
+        <mat-option value="">None</mat-option>
+      }
+      @for (option of filteredLinks(); track option.prewapSeq) {
         <mat-option [value]="option.prewapSeq">{{ option.label }}</mat-option>
+      }
+      @if (filteredLinks().length === 0) {
+        <div class="wf-select-search__empty">No water well matches.</div>
       }
     </mat-select>
       @if (errorOf('prewapSeq'); as message) {<span class="wf__error" role="alert">{{ message }}</span>}
@@ -125,10 +144,19 @@
     @if (errorOf('ltrRmks'); as message) {<span class="wf__error" role="alert">{{ message }}</span>}
   </label>
 
-  <label [class.wf__field--modified]="changed('distribution')" class="wf__field">
-    <span class="wf__label">Distribution</span>
-    <textarea class="wf__control wf__control--area" rows="3" placeholder="One recipient per line" [disabled]="locked()" [value]="draft().distribution" (input)="setText('distribution', $event)"></textarea>
-  </label>
+  <section class="wf__field" aria-labelledby="wf-dist">
+    <span class="wf__label" id="wf-dist">Distribution @if (distribution().length > 0) {<span class="wf__count">{{ distribution().length }} recipients</span>}</span>
+    @if (distribution().length > 0) {
+      <ul class="wf__dist" tabindex="0" aria-label="Distribution recipients">
+        @for (entry of distribution(); track $index) {
+          <li>{{ entry }}</li>
+        }
+      </ul>
+      <p class="wf__lock"><mat-icon>info</mat-icon>The same list is printed on every letter.</p>
+    } @else {
+      <p class="wf__lock"><mat-icon>info</mat-icon>No distribution list is set up yet.</p>
+    }
+  </section>
 
   <div [class.wf__field--modified]="changed('files')" class="wf__field">
     <span class="wf__label">Supporting Documents</span>

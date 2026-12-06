@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ViewEncapsulation, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ViewEncapsulation, computed, ElementRef, inject, input, output, signal, viewChild } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSelectChange, MatSelectModule } from '@angular/material/select';
 import { MAX_UPLOAD_SIZE_LABEL, isUploadFileAllowed, toAcceptAttribute } from '@core/config/file-upload.config';
@@ -15,8 +15,11 @@ type TextField =
   | 'totalDepth'
   | 'svYutmCord'
   | 'svXutmCord'
-  | 'ltrRmks'
-  | 'distribution';
+  | 'ltrRmks';
+
+const LINK_SEARCH_PASS_KEYS: readonly string[] = ['ArrowUp', 'ArrowDown', 'Enter', 'Escape', 'Tab'];
+
+const searchKey = (value: string): string => value.toLowerCase().replace(/[\s_-]+/g, '');
 
 /**
  * The WLDA creation form. The pre-well plan a letter is filed under is matched from the typed Field and
@@ -44,12 +47,22 @@ export class WldaFormComponent {
   readonly mode = input<'create' | 'edit'>('create');
   /** Stored files (minus removed ones) followed by pending picks, as the sheet shows them. */
   readonly attachments = input<readonly WldaAttachment[]>([]);
+  /** The recipients every letter is sent to; read-only here, maintained in the lookup table. */
+  readonly distribution = input<readonly string[]>([]);
   readonly patch = output<Partial<WldaDraft>>();
   readonly linkWell = output<number | null>();
   /** Valid picks, handed to the page, which runs each through the upload dialog. */
   readonly filesPicked = output<readonly File[]>();
 
   private readonly notify = inject(NotificationService);
+
+  private readonly linkSearchInput = viewChild<ElementRef<HTMLInputElement>>('linkSearchInput');
+  protected readonly linkSearch = signal('');
+  /** Spaces, "-" and "_" are ignored, so "hail 601" finds HAIL_601. */
+  protected readonly filteredLinks = computed(() => {
+    const term = searchKey(this.linkSearch());
+    return term ? this.linkOptions().filter(option => searchKey(option.label).includes(term)) : this.linkOptions();
+  });
 
   protected readonly selectPanelClass = 'wf-select-panel';
   protected readonly attachAccept = toAcceptAttribute();
@@ -94,6 +107,25 @@ export class WldaFormComponent {
 
   protected setText(key: TextField, event: Event): void {
     this.patch.emit({ [key]: (event.target as HTMLInputElement | HTMLTextAreaElement).value });
+  }
+
+  protected onLinkOpened(opened: boolean): void {
+    if (!opened) {
+      this.linkSearch.set('');
+      this.touch('prewapSeq');
+      return;
+    }
+    // The input only exists once the panel has rendered.
+    setTimeout(() => this.linkSearchInput()?.nativeElement.focus());
+  }
+
+  protected searchLinks(event: Event): void {
+    this.linkSearch.set((event.target as HTMLInputElement).value);
+  }
+
+  /** Typing must not reach the select (it would jump between options); the navigation keys still do. */
+  protected onLinkSearchKey(event: KeyboardEvent): void {
+    if (!LINK_SEARCH_PASS_KEYS.includes(event.key)) event.stopPropagation();
   }
 
   protected setLink(change: MatSelectChange): void {

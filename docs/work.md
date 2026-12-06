@@ -2177,3 +2177,24 @@ on the final architecture — each step driven by a specific user correction, no
 - Remarks is required when creating and editing (blank or spaces only is refused); starred in the form, message shows at once in Edit.
 - A letter saved without remarks can't be submitted for approval until remarks are added and saved (button disabled with the reason).
 - Checked in the UI only; the backend does not enforce it.
+
+## 2026-12-03 — WLDA: confirm location on save
+
+- Save WLDA (new letter) now opens a dialog showing Well, North (Y), East (X) and UTM Zone; the letter is created only on "Confirm & Save". Save changes (edit) is unchanged, as the location cannot be edited.
+
+## 2026-12-03 — WLDA: searchable water well link, Total Depth from target depth
+
+- "Link to Water Well" has a search box (ignores spaces, "-" and "_").
+- Total Depth now comes from `target_dpth` (`targetDpth`) instead of `td_md`, on the new form, saved letters and the PDF. Reservoir already comes from `target_form`. No database change.
+
+## 2026-12-03 — WLDA: update procedure takes the cathodic flag
+
+- `update_wlda_letters_prc` now has `p_cathodic_protect_flg`. agwa-planning passes it (DTO, params, mapper, service, Y/N check, init script); local package recompiled.
+- The UI echoes the saved `cathodicProtectFlg` on every update (save, submit, status refresh, reopen), because the proc overwrites the column. The Yes/No toggle stays locked in Edit.
+
+## 2026-12-06 — WLDA: Distribution list from the lookup table
+
+- The letter's Distribution now comes from `EXAD_DHUB_LKUP_DATA` (`APP_CODE='AGWA'`, `LKUP_NAME='wlda_distribution_menu'`, one row per recipient, 24 rows, order = `EP_CR_DATA_DT`). The same list prints on every letter (sheet and PDF, including the PDF sent to SAP); with no rows it falls back to the old placeholder.
+- No new table column and no backend change: `GET /dropdown-menus` already returns every menu. The free-text Distribution box on the form is replaced by a read-only scrolling list.
+- Data script: `docs/wlda/exad_dhub_lkup_data_wlda_distribution.sql` (re-runnable, `SET DEFINE OFF` because of the `&` in names); the same rows are in agwa-planning's local init script `07-exad-dhub-lkup-data.sql`.
+- Not run against a database from here (Docker unreachable). Names are copied from the screenshot as printed, e.g. "R S-103" and lower-case "infrastructure".

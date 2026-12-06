@@ -54,7 +54,7 @@ describe('WldaStore - recall in the background', () => {
       providers: [
         WldaStore,
         { provide: WldaService, useValue: wlda },
-        { provide: WwellIrService, useValue: {} },
+        { provide: WwellIrService, useValue: { getDropdownMenus: () => of({}) } },
         { provide: SapService, useValue: sap },
         { provide: S3Service, useValue: s3 },
         { provide: AuthStore, useValue: { networkId: () => 'jdoe' } },
@@ -233,11 +233,12 @@ describe('WldaStore - SAP flow aligned with the IR', () => {
   const wlda = { getLetters: jest.fn(), getPrewaps: jest.fn(), getLetter: jest.fn(), updateLetter: jest.fn(), deleteLetter: jest.fn() };
   const sap = { getWorkflowStatus: jest.fn(), trigger: jest.fn(), recall: jest.fn() };
   const s3 = { search: jest.fn(), fetch: jest.fn(), store: jest.fn(), delete: jest.fn() };
-  const irService = { getNextSapWorkflowSeq: jest.fn() };
+  const irService = { getNextSapWorkflowSeq: jest.fn(), getDropdownMenus: jest.fn() };
   let rows: WldaLetter[];
 
   beforeEach(() => {
     jest.clearAllMocks();
+    irService.getDropdownMenus.mockReturnValue(of({}));
     wlda.getPrewaps.mockReturnValue(of([]));
     wlda.getLetters.mockImplementation(() => of(rows));
     wlda.getLetter.mockImplementation((_prewapSeq: number, ltrId: number) => of(rows.find(item => item.ltrId === ltrId) as WldaLetter));
@@ -340,5 +341,22 @@ describe('WldaStore - SAP flow aligned with the IR', () => {
     expect(sap.getWorkflowStatus).toHaveBeenCalledTimes(1);
     expect(store.selectedLetter()).toMatchObject({ sapWfId: 7, sapWfStatus: 'Pending Approval' });
     expect(store.sapProgress()).toBeNull();
+  });
+
+  it('loads the distribution list from the lookup menu', () => {
+    irService.getDropdownMenus.mockReturnValue(of({ wlda_distribution_menu: ['Manager, APED, R-E3895, Abqaiq', 'PE Well Files, R-3895, Abqaiq'], ir_completion_menu: ['Open Hole'] }));
+
+    const store = open();
+
+    expect(store.distribution()).toEqual(['Manager, APED, R-E3895, Abqaiq', 'PE Well Files, R-3895, Abqaiq']);
+  });
+
+  it('still loads the letters when the distribution lookup fails', () => {
+    irService.getDropdownMenus.mockReturnValue(throwError(() => new Error('down')));
+
+    const store = open();
+
+    expect(store.distribution()).toEqual([]);
+    expect(store.letters()).toHaveLength(1);
   });
 });

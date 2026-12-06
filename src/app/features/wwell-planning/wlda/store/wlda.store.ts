@@ -21,7 +21,7 @@ import {
 import { WwellRecallService } from '../../shared/wwell-recall.service';
 import { attachmentReadError } from '../../shared/wwell-attachment-error.util';
 import { WldaService } from '../wlda.service';
-import { WLDA_SAP_PROCESS_ID, WLDA_SAP_SCENARIO_ID, WLDA_SAP_WF_STATUS_APPROVED, WLDA_SAP_WF_STATUS_DRAFT, WLDA_SAP_WF_STATUS_IN_PROGRESS, buildWldaSapWorkflowTitle } from '../wlda.config';
+import { WLDA_DISTRIBUTION_MENU, WLDA_SAP_PROCESS_ID, WLDA_SAP_SCENARIO_ID, WLDA_SAP_WF_STATUS_APPROVED, WLDA_SAP_WF_STATUS_DRAFT, WLDA_SAP_WF_STATUS_IN_PROGRESS, buildWldaSapWorkflowTitle } from '../wlda.config';
 import { buildWldaPdf } from '../wlda-pdf.util';
 import {
   WLDA_EMPTY_DRAFT,
@@ -71,11 +71,14 @@ interface WldaState {
   readonly recallRequestingKeys: readonly string[];
   /** The current step of a running SAP workflow action; the page is blocked while it is set. */
   readonly sapProgress: string | null;
+  /** The recipients every letter is distributed to, from the dropdown lookup table. */
+  readonly distribution: readonly string[];
 }
 
 const initialState: WldaState = {
   letters: [],
   prewaps: [],
+  distribution: [],
   draft: null,
   selectedKey: null,
   storedAttachments: [],
@@ -138,7 +141,7 @@ function fillFromPlan(draft: WldaDraft, plan: WldaPrewap, overwrite = false): Wl
     waterWellName: blank(draft.waterWellName) ? `${plan.wPrimHid ?? ''}-${plan.wNum ?? ''}` : draft.waterWellName,
     reservoir: blank(draft.reservoir) ? (plan.targetForm ?? '') : draft.reservoir,
     wellType: blank(draft.wellType) ? (plan.wellType ?? '') : draft.wellType,
-    totalDepth: blank(draft.totalDepth) ? (plan.tdMd == null ? '' : String(plan.tdMd)) : draft.totalDepth,
+    totalDepth: blank(draft.totalDepth) ? (plan.targetDpth == null ? '' : String(plan.targetDpth)) : draft.totalDepth,
     svYutmCord: blank(draft.svYutmCord) ? (plan.surfaceNorth == null ? '' : String(plan.surfaceNorth)) : draft.svYutmCord,
     svXutmCord: blank(draft.svXutmCord) ? (plan.surfaceEast == null ? '' : String(plan.surfaceEast)) : draft.svXutmCord,
     svUtmZn: blank(draft.svUtmZn) ? (plan.svUtmZn == null ? '' : String(plan.svUtmZn)) : draft.svUtmZn,
@@ -244,7 +247,7 @@ export const WldaStore = signalStore(
               const objects = res.objects;
               const stored = objects.map(object => ({ key: object.OBJ_KEY, name: object.ORIGINAL_FILENAME, pendingIndex: null }));
               const code = wldaCode(letter.ltrId);
-              const letter$ = from(buildWldaPdf(viewOfLetter(submitted, stored), { omitWorkflowTable: true })).pipe(
+              const letter$ = from(buildWldaPdf(viewOfLetter(submitted, stored, null, [], store.distribution()), { omitWorkflowTable: true })).pipe(
                 switchMap(bytes => bytesToBase64(bytes)),
                 map((b64): SapAttachmentFile => ({ file_name: `${code}-letter.pdf`, b64 })),
               );
@@ -273,7 +276,7 @@ export const WldaStore = signalStore(
             tap(() => patchState(store, { sapProgress: WWELL_SAP_PROGRESS.updating })),
             switchMap(() =>
               wldaService
-                .updateLetter(letter.prewapSeq, letter.ltrId, { ltrRmks: letter.ltrRmks, sapWfId: seq, sapWfStatus: WLDA_SAP_WF_STATUS_IN_PROGRESS, sapWfAprvDt: letter.sapWfAprvDt })
+                .updateLetter(letter.prewapSeq, letter.ltrId, { ltrRmks: letter.ltrRmks, sapWfId: seq, sapWfStatus: WLDA_SAP_WF_STATUS_IN_PROGRESS, sapWfAprvDt: letter.sapWfAprvDt, cathodicProtectFlg: letter.cathodicProtectFlg })
                 .pipe(catchError((err: unknown) => throwError(() => new Error(errorMessage(err, 'SAP workflow triggered, but failed to record it on the letter'))))),
             ),
             map((): WldaLetter => submitted),
@@ -311,6 +314,7 @@ export const WldaStore = signalStore(
           sapWfId: letter.sapWfId,
           sapWfStatus: letter.sapWfStatus,
           sapWfAprvDt: letter.sapWfAprvDt,
+          cathodicProtectFlg: letter.cathodicProtectFlg,
         })
         .pipe(timeout(WWELL_SAP_STATUS_TIMEOUT_MS), catchError(() => of(null)));
     }
@@ -389,7 +393,7 @@ export const WldaStore = signalStore(
     function writeDraft(letter: WldaLetter): Observable<WldaLetter> {
       const key = wldaKey(letter);
       const reset = { sapWfId: null, sapWfStatus: WLDA_SAP_WF_STATUS_DRAFT, sapWfAprvDt: null };
-      return wldaService.updateLetter(letter.prewapSeq, letter.ltrId, { ltrRmks: letter.ltrRmks, ...reset }).pipe(
+      return wldaService.updateLetter(letter.prewapSeq, letter.ltrId, { ltrRmks: letter.ltrRmks, cathodicProtectFlg: letter.cathodicProtectFlg, ...reset }).pipe(
         timeout(WWELL_SAP_STATUS_TIMEOUT_MS),
         map((): WldaLetter => ({ ...(listedLetter(key) ?? letter), ...reset })),
         tap(fresh =>
@@ -539,9 +543,17 @@ export const WldaStore = signalStore(
 
       loadAll(): void {
         patchState(store, { loading: true, loadError: null });
-        forkJoin({ prewaps: wldaService.getPrewaps(), letters: wldaService.getLetters() }).subscribe({
-          next: ({ prewaps, letters }) => {
-            patchState(store, { prewaps, letters, loading: false });
+        // The letters are usable without the list, so a failed lookup only warns and leaves the placeholder.
+        const distribution$ = irService.getDropdownMenus().pipe(
+          map(menus => menus[WLDA_DISTRIBUTION_MENU] ?? []),
+          catchError(() => {
+            notify.warn('Could not load the distribution list; letters will show a placeholder.');
+            return of<string[]>([]);
+          }),
+        );
+        forkJoin({ prewaps: wldaService.getPrewaps(), letters: wldaService.getLetters(), distribution: distribution$ }).subscribe({
+          next: ({ prewaps, letters, distribution }) => {
+            patchState(store, { prewaps, letters, distribution, loading: false });
           },
           error: (err: unknown) => patchState(store, { loading: false, loadError: errorMessage(err, 'Failed to load WLDA letters') }),
         });
