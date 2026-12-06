@@ -275,6 +275,14 @@
     border-radius: 999px;
     font-weight: 650;
   }
+
+  // Toolbar status: pinned to the far right, sized like the IR view's badge.
+  &--status {
+    flex-shrink: 0;
+    gap: 6px;
+    padding: 5px 13px;
+    font-size: tokens.$text-xs;
+  }
 }
 
 .wlda__dot {

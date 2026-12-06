@@ -97,13 +97,6 @@
             <p class="wlda__eyebrow">{{ store.mode() === 'create' ? 'New letter' : letterView.code }}</p>
             <h2 class="wlda__headline-title">{{ headline() }}</h2>
           </div>
-          @let badge = selectedBadge() ?? statusMeta[letterView.status];
-          @if (!store.selectedRecallBusy()) {
-            <span class="wlda__badge wlda__badge--pill" [style.background]="badge.bg" [style.color]="badge.color">
-              <span class="wlda__dot" [style.background]="badge.dot"></span>
-              {{ badge.label }}
-            </span>
-          }
         </div>
 
         @if (store.mode() === 'view' || store.mode() === 'edit') {
@@ -193,6 +186,14 @@
             }
           }
         </div>
+
+        @let badge = selectedBadge() ?? statusMeta[letterView.status];
+        @if (!store.selectedRecallBusy()) {
+          <span class="wlda__badge wlda__badge--pill wlda__badge--status" [style.background]="badge.bg" [style.color]="badge.color">
+            <span class="wlda__dot" [style.background]="badge.dot"></span>
+            {{ badge.label }}
+          </span>
+        }
       </header>
 
       @if (store.selectedRecallBusy()) {
