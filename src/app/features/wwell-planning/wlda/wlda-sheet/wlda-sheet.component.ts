@@ -37,6 +37,8 @@ export class WldaSheetComponent {
   readonly view = input.required<WldaLetterView>();
   /** The draft's not-yet-uploaded picks, indexed like `WldaAttachment.pendingIndex`, so they can be opened too. */
   readonly pendingFiles = input<readonly File[]>([]);
+  /** `letter` = the printed form only, `attachments` = the supporting-documents list only, `all` = both (the create/edit preview). */
+  readonly section = input<'all' | 'letter' | 'attachments'>('all');
 
   private readonly s3 = inject(S3Service);
   private readonly dialog = inject(MatDialog);
@@ -53,7 +55,7 @@ export class WldaSheetComponent {
   private static readonly BASE_WIDTH_PX = 920;
   private static readonly MAX_ZOOM = 3;
   private readonly hostWidth = signal(0);
-  protected readonly zoom = computed(() => Math.min(WldaSheetComponent.MAX_ZOOM, Math.max(1, this.hostWidth() / WldaSheetComponent.BASE_WIDTH_PX)));
+  protected readonly zoom = computed(() => this.section() === 'attachments' ? 1 : Math.min(WldaSheetComponent.MAX_ZOOM, Math.max(1, this.hostWidth() / WldaSheetComponent.BASE_WIDTH_PX)));
 
   constructor() {
     effect(() => {

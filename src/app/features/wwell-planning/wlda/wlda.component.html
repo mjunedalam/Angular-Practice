@@ -88,31 +88,28 @@
     @if (view(); as letterView) {
       <header class="wlda__toolbar">
         <div class="wlda__headline">
-          @if (store.mode() === 'create') {
-            <button type="button" mat-icon-button class="wlda__icon-btn" aria-label="Discard new WLDA" matTooltip="Discard" matTooltipClass="ir-attachment-tooltip" (click)="leaveDraft()">
-              <mat-icon>close</mat-icon>
-            </button>
+          <button
+            type="button"
+            mat-icon-button
+            class="wlda__back-btn"
+            [attr.aria-label]="store.mode() === 'create' ? 'Discard new WLDA' : 'Back to list'"
+            [matTooltip]="store.mode() === 'create' ? 'Discard' : 'Back to list'"
+            matTooltipClass="ir-attachment-tooltip"
+            (click)="goBack()"
+          >
+            <mat-icon>{{ store.mode() === 'create' ? 'close' : 'arrow_back' }}</mat-icon>
+          </button>
+          @if (store.draft()) {
+            <div class="wlda__headline-text">
+              <p class="wlda__eyebrow">{{ store.mode() === 'create' ? 'New letter' : letterView.code }}</p>
+              <h2 class="wlda__headline-title">{{ headline() }}</h2>
+            </div>
+          } @else {
+            <nav class="wlda__crumb" aria-label="Breadcrumb">
+              <span>WLDA</span><span aria-hidden="true">/</span><b>{{ letterView.code }}</b>
+            </nav>
           }
-          <div class="wlda__headline-text">
-            <p class="wlda__eyebrow">{{ store.mode() === 'create' ? 'New letter' : letterView.code }}</p>
-            <h2 class="wlda__headline-title">{{ headline() }}</h2>
-          </div>
         </div>
-
-        @if (store.mode() === 'view' || store.mode() === 'edit') {
-          <div class="wlda__mode" role="group" aria-label="Letter mode">
-            <button type="button" class="wlda__mode-btn" [class.wlda__mode-btn--on]="store.mode() === 'view'" [attr.aria-pressed]="store.mode() === 'view'" (click)="store.mode() === 'view' ? null : showView()">
-              <mat-icon>visibility</mat-icon>View
-            </button>
-            <button type="button" class="wlda__mode-btn" [class.wlda__mode-btn--on]="store.mode() === 'edit'" [attr.aria-pressed]="store.mode() === 'edit'" [disabled]="store.selectedRecallBusy() || isSapBusy()" [attr.aria-busy]="isReopening()" (click)="store.mode() === 'edit' ? null : showEdit()">
-              @if (isReopening()) {
-                <mat-spinner diameter="14" />
-              } @else {
-                <mat-icon>edit</mat-icon>
-              }Edit
-            </button>
-          </div>
-        }
 
         <span class="wlda__spacer"></span>
 
@@ -123,77 +120,94 @@
           </span>
         }
 
-        <div class="wlda__actions">
-          <button
-            type="button"
-            mat-icon-button
-            class="wlda__icon-btn"
-            aria-label="Download WLDA"
-            [matTooltip]="downloading() ? 'Preparing…' : 'Download WLDA PDF'"
-            matTooltipClass="ir-attachment-tooltip"
-            [disabled]="downloading()"
-            [attr.aria-busy]="downloading()"
-            (click)="download(letterView)"
-          >
-            <mat-icon>{{ downloading() ? 'hourglass_top' : 'download' }}</mat-icon>
-          </button>
-          @if (store.mode() !== 'create') {
+        <div class="wlda__header-actions">
+          @if (store.mode() === 'view' || store.mode() === 'edit') {
+            <div class="wlda__mode" role="group" aria-label="Letter mode">
+              <button type="button" class="wlda__mode-btn" [class.wlda__mode-btn--on]="store.mode() === 'view'" [attr.aria-pressed]="store.mode() === 'view'" (click)="store.mode() === 'view' ? null : showView()">
+                <mat-icon>visibility</mat-icon>View
+              </button>
+              <button type="button" class="wlda__mode-btn" [class.wlda__mode-btn--on]="store.mode() === 'edit'" [attr.aria-pressed]="store.mode() === 'edit'" [disabled]="store.selectedRecallBusy() || isSapBusy()" [attr.aria-busy]="isReopening()" (click)="store.mode() === 'edit' ? null : showEdit()">
+                @if (isReopening()) {
+                  <mat-spinner diameter="14" />
+                } @else {
+                  <mat-icon>edit</mat-icon>
+                }Edit
+              </button>
+            </div>
+            <span class="wlda__divider" aria-hidden="true"></span>
+          }
+          <div class="wlda__actions">
             <button
               type="button"
               mat-icon-button
-              class="wlda__icon-btn wlda__icon-btn--danger"
-              aria-label="Delete WLDA"
-              matTooltip="Delete"
+              class="wlda__icon-btn"
+              aria-label="Download WLDA"
+              [matTooltip]="downloading() ? 'Preparing…' : 'Download WLDA PDF'"
               matTooltipClass="ir-attachment-tooltip"
-              [disabled]="store.deleting() || store.saving() || store.selectedRecallBusy() || isSapBusy()"
-              (click)="confirmDelete()"
+              [disabled]="downloading()"
+              [attr.aria-busy]="downloading()"
+              (click)="download(letterView)"
             >
-              <mat-icon>delete</mat-icon>
+              <mat-icon>{{ downloading() ? 'hourglass_top' : 'download' }}</mat-icon>
             </button>
-          }
-          @if (store.mode() === 'edit') {
-            <button type="button" class="wlda__ghost" [disabled]="!canSave() || !store.isDirty() || isSapBusy()" [attr.title]="store.draftErrors()[0] || null" (click)="save()">
-              <mat-icon aria-hidden="true">save</mat-icon>
-              {{ store.saving() ? 'Saving…' : 'Save changes' }}
-            </button>
-          }
-          @if (store.mode() === 'create') {
-            <button type="button" class="wlda__save" [disabled]="!canSave()" [attr.title]="store.draftErrors()[0] || null" (click)="save()">
-              <mat-icon aria-hidden="true">save</mat-icon>
-              {{ store.saving() ? 'Saving…' : 'Save WLDA' }}
-            </button>
-          }
-          @if (canRecall()) {
-            <button type="button" class="wlda__ghost" [disabled]="store.selectedRecallBusy() || isSapBusy()" [attr.aria-busy]="store.selectedRecallBusy()" (click)="recall()">
-              @if (store.selectedRecallBusy()) {
-                <mat-spinner diameter="16" />
-              } @else {
-                <mat-icon aria-hidden="true">undo</mat-icon>
-              }
-              Recall
-            </button>
-          }
-          @if (store.mode() === 'edit' || store.mode() === 'view') {
-            @if (canSubmit() || isSubmitting()) {
-              <button type="button" class="wlda__save" [attr.title]="lacksRemarks() ? 'Add remarks and save before submitting' : 'Send this letter to the SAP approval workflow'" [disabled]="isSapBusy() || lacksRemarks()" [attr.aria-busy]="isSubmitting()" (click)="submit()">
-                @if (isSubmitting()) {
-                  <mat-spinner diameter="16" />
-                } @else {
-                  <mat-icon aria-hidden="true">send</mat-icon>
-                }
-                {{ isSubmitting() ? 'Submitting…' : 'Submit for Approval' }}
+            @if (store.mode() !== 'create') {
+              <button
+                type="button"
+                mat-icon-button
+                class="wlda__icon-btn wlda__icon-btn--danger"
+                aria-label="Delete WLDA"
+                matTooltip="Delete"
+                matTooltipClass="ir-attachment-tooltip"
+                [disabled]="store.deleting() || store.saving() || store.selectedRecallBusy() || isSapBusy()"
+                (click)="confirmDelete()"
+              >
+                <mat-icon>delete</mat-icon>
               </button>
             }
+            @if (store.mode() === 'edit') {
+              <button type="button" class="wlda__ghost" [disabled]="!canSave() || !store.isDirty() || isSapBusy()" [attr.title]="store.draftErrors()[0] || null" (click)="save()">
+                <mat-icon aria-hidden="true">save</mat-icon>
+                {{ store.saving() ? 'Saving…' : 'Save changes' }}
+              </button>
+            }
+            @if (store.mode() === 'create') {
+              <button type="button" class="wlda__save" [disabled]="!canSave()" [attr.title]="store.draftErrors()[0] || null" (click)="save()">
+                <mat-icon aria-hidden="true">save</mat-icon>
+                {{ store.saving() ? 'Saving…' : 'Save WLDA' }}
+              </button>
+            }
+            @if (canRecall()) {
+              <button type="button" class="wlda__ghost" [disabled]="store.selectedRecallBusy() || isSapBusy()" [attr.aria-busy]="store.selectedRecallBusy()" (click)="recall()">
+                @if (store.selectedRecallBusy()) {
+                  <mat-spinner diameter="16" />
+                } @else {
+                  <mat-icon aria-hidden="true">undo</mat-icon>
+                }
+                Recall
+              </button>
+            }
+            @if (store.mode() === 'edit' || store.mode() === 'view') {
+              @if (canSubmit() || isSubmitting()) {
+                <button type="button" class="wlda__save" [attr.title]="lacksRemarks() ? 'Add remarks and save before submitting' : 'Send this letter to the SAP approval workflow'" [disabled]="isSapBusy() || lacksRemarks()" [attr.aria-busy]="isSubmitting()" (click)="submit()">
+                  @if (isSubmitting()) {
+                    <mat-spinner diameter="16" />
+                  } @else {
+                    <mat-icon aria-hidden="true">send</mat-icon>
+                  }
+                  {{ isSubmitting() ? 'Submitting…' : 'Submit for Approval' }}
+                </button>
+              }
+            }
+          </div>
+
+          @let badge = selectedBadge() ?? statusMeta[letterView.status];
+          @if (!store.selectedRecallBusy()) {
+            <span class="wlda__badge wlda__badge--pill wlda__badge--status" [style.background]="badge.bg" [style.color]="badge.color">
+              <span class="wlda__dot" [style.background]="badge.dot"></span>
+              {{ badge.label }}
+            </span>
           }
         </div>
-
-        @let badge = selectedBadge() ?? statusMeta[letterView.status];
-        @if (!store.selectedRecallBusy()) {
-          <span class="wlda__badge wlda__badge--pill wlda__badge--status" [style.background]="badge.bg" [style.color]="badge.color">
-            <span class="wlda__dot" [style.background]="badge.dot"></span>
-            {{ badge.label }}
-          </span>
-        }
       </header>
 
       @if (store.selectedRecallBusy()) {
@@ -234,26 +248,46 @@
               <app-wlda-sheet [view]="letterView" [pendingFiles]="store.draft()?.files ?? []" />
             </div>
           } @else {
-            <div class="wlda__tabs" role="tablist" aria-label="WLDA view">
-              <button type="button" role="tab" class="wlda__tab" [class.wlda__tab--active]="viewTab() === 'details'" [attr.aria-selected]="viewTab() === 'details'" (click)="viewTab.set('details')">
-                <mat-icon>info</mat-icon>Details
-              </button>
-              <button type="button" role="tab" class="wlda__tab" [class.wlda__tab--active]="viewTab() === 'letter'" [attr.aria-selected]="viewTab() === 'letter'" (click)="viewTab.set('letter')">
-                <mat-icon>description</mat-icon>WLDA Letter
+            <header class="wlda__ledger-head">
+              <p class="wlda__eyebrow">{{ letterView.code }}@if (letterView.date) { &middot; {{ letterView.date }} }</p>
+              <h1 class="wlda__ledger-title">{{ headline() }}</h1>
+              <p class="wlda__ledger-sub">{{ ledgerSub(letterView) }}</p>
+            </header>
+            <div class="wlda__tabs wlda__tabs--ledger" role="tablist" aria-label="WLDA view">
+              <button type="button" role="tab" class="wlda__tab" [class.wlda__tab--active]="viewTab() === 'details'" [attr.aria-selected]="viewTab() === 'details'" (click)="viewTab.set('details')">Details</button>
+              <button type="button" role="tab" class="wlda__tab" [class.wlda__tab--active]="viewTab() === 'letter'" [attr.aria-selected]="viewTab() === 'letter'" (click)="viewTab.set('letter')">WLDA Letter</button>
+              <button type="button" role="tab" class="wlda__tab" [class.wlda__tab--active]="viewTab() === 'attachments'" [attr.aria-selected]="viewTab() === 'attachments'" (click)="viewTab.set('attachments')">
+                Attachments<span class="wlda__tab-count">{{ letterView.attachments.length }}</span>
               </button>
             </div>
             <div class="wlda__tabpanel" role="tabpanel">
               @if (viewTab() === 'letter') {
-                <app-wlda-sheet [view]="letterView" [pendingFiles]="[]" />
+                <app-wlda-sheet [view]="letterView" [pendingFiles]="[]" section="letter" />
+              } @else if (viewTab() === 'attachments') {
+                <div class="wlda__attachments"><app-wlda-sheet [view]="letterView" [pendingFiles]="[]" section="attachments" /></div>
               } @else {
-                <dl class="wlda__kv">
-                  @for (item of detailRows(letterView); track item.label) {
-                    <div class="wlda__kv-row">
-                      <dt>{{ item.label }}</dt>
-                      <dd>{{ item.value || '—' }}</dd>
-                    </div>
-                  }
-                </dl>
+                <section class="wlda__sec">
+                  <h4 class="wlda__sec-title">Well</h4>
+                  <dl class="wlda__props">
+                    <div class="wlda__prop"><dt>Well number</dt><dd>{{ letterView.wellNumber || '—' }}</dd></div>
+                    <div class="wlda__prop"><dt>Reservoir</dt><dd>{{ letterView.reservoir || '—' }}</dd></div>
+                    <div class="wlda__prop"><dt>Total depth</dt><dd class="wlda__num">{{ letterView.totalDepth || '—' }}</dd></div>
+                    <div class="wlda__prop"><dt>Cathodic protection</dt><dd>{{ letterView.cathodic === null ? '—' : letterView.cathodic ? 'Yes' : 'No' }}</dd></div>
+                    <div class="wlda__prop"><dt>Field</dt><dd>{{ letterView.field || '—' }}</dd></div>
+                  </dl>
+                </section>
+                <section class="wlda__sec">
+                  <h4 class="wlda__sec-title">Location</h4>
+                  <dl class="wlda__props">
+                    <div class="wlda__prop"><dt>Northing</dt><dd class="wlda__num">{{ letterView.north || '—' }}</dd></div>
+                    <div class="wlda__prop"><dt>Easting</dt><dd class="wlda__num">{{ letterView.east || '—' }}</dd></div>
+                    <div class="wlda__prop"><dt>UTM zone</dt><dd class="wlda__num">{{ letterView.zone || '—' }}</dd></div>
+                  </dl>
+                </section>
+                <section class="wlda__sec">
+                  <h4 class="wlda__sec-title">Remarks</h4>
+                  <p class="wlda__remarks">{{ letterView.remarks || '—' }}</p>
+                </section>
               }
             </div>
           }

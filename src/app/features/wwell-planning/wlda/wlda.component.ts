@@ -43,7 +43,7 @@ export class WldaComponent implements ComponentCanDeactivate {
   protected readonly statusMeta = WLDA_STATUS_META;
   /** Sticky like the IR page: rows open in 'edit' until a row's eye icon (or the View toggle) switches to read-only. */
   protected readonly detailMode = signal<'view' | 'edit'>('edit');
-  protected readonly viewTab = signal<'details' | 'letter'>('details');
+  protected readonly viewTab = signal<'details' | 'letter' | 'attachments'>('details');
 
   protected readonly bucketCounts = computed(() => {
     const buckets = this.store.letters().map(wldaListBucket);
@@ -159,6 +159,11 @@ export class WldaComponent implements ComponentCanDeactivate {
     ];
   }
 
+  /** Muted line under the view title: field and well type, whichever exist. */
+  protected ledgerSub(view: WldaLetterView): string {
+    return [view.field, view.wellType].filter(Boolean).join(' · ');
+  }
+
   /** Title of the detail header: the typed well name while creating, the plan's well name for a saved letter. */
   protected readonly headline = computed(() => {
     const letter = this.store.selectedLetter();
@@ -266,6 +271,20 @@ export class WldaComponent implements ComponentCanDeactivate {
       // The new letter is a Draft: show the list it will land in.
       this.bucketFilter.set('draft');
       this.store.startDraft();
+    });
+  }
+
+  /** Toolbar arrow: discards a new draft, otherwise closes the open letter (IR-style Back) without auto-reopening it. */
+  protected goBack(): void {
+    this.guardUnsaved(() => {
+      if (this.store.mode() === 'create') {
+        this.store.discardDraft();
+        return;
+      }
+      this.deselected.set(true);
+      this.detailMode.set('view');
+      this.store.discardDraft();
+      this.store.select(null);
     });
   }
 

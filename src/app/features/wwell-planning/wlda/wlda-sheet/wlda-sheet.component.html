@@ -1,4 +1,5 @@
 <article class="ws">
+  @if (section() !== 'attachments') {
   <div class="ws__paper">
     <header class="ws__head">
       <div class="ws__title-block">
@@ -102,7 +103,9 @@
       }
     </section>
   </div>
+  }
 
+  @if (section() !== 'letter') {
   <section class="ws__docs" aria-label="Attachments">
     <h3 class="ws__docs-title">Attachments</h3>
     @if (view().attachments.length === 0) {
@@ -137,4 +140,5 @@
       </ul>
     }
   </section>
+  }
 </article>
