@@ -163,7 +163,8 @@ function drawToLine(sheet: Sheet, approved: boolean): void {
   sheet.hline(MARGIN, MARGIN + CONTENT_WIDTH, sheet.y, 1.6);
 }
 
-/** A cell: small grey label at the top-left, then value lines centred in the lower part of the cell. */
+/** A cell: small grey label at the top-left, then value lines centred in the lower part of the cell, or in the
+ *  middle of it with `middle`. */
 function drawCell(
   sheet: Sheet,
   left: number,
@@ -172,13 +173,14 @@ function drawCell(
   height: number,
   label: string,
   values: readonly string[] = [],
-  options: { underline?: boolean } = {},
+  options: { underline?: boolean; middle?: boolean } = {},
 ): void {
   const { regular, bold } = sheet.fonts;
   const labelLines = wrap(label, regular, 7, right - left - 8);
   labelLines.forEach((line, index) => sheet.text(line, left + 4, top + 10 + index * 8.5, 7, regular, LABEL));
   const center = (left + right) / 2;
-  const startY = top + height - 8 - (values.length - 1) * 12;
+  // A middle value never rides up into the label.
+  const startY = options.middle ? Math.max(top + 23, top + height / 2 + 3 - (values.length - 1) * 6) : top + height - 8 - (values.length - 1) * 12;
   values.forEach((value, index) => {
     const size = fitSize(value, bold, 9, right - left - 8);
     sheet.centered(value, center, startY + index * 12, size, bold);
@@ -212,9 +214,9 @@ function drawFieldGrid(sheet: Sheet, view: WldaLetterView): void {
   const rowHeight = 46;
   const a = columnEdges([24, 23, 25, 28]);
   [a[1], a[2], a[3]].forEach(x => sheet.vline(x ?? 0, top1, top1 + rowHeight * 2, 0.8));
-  drawCell(sheet, a[0] ?? 0, a[1] ?? 0, top1, rowHeight * 2, 'Field:', [dash(view.field)]);
-  drawCell(sheet, a[1] ?? 0, a[2] ?? 0, top1, rowHeight * 2, 'Well No.', [dash(view.wellName || `${view.field} ${view.wellNumber}`.trim())]);
-  drawCell(sheet, a[2] ?? 0, a[3] ?? 0, top1, rowHeight, 'Well Type/Reservoir', [dash(view.wellType), dash(view.reservoir)]);
+  drawCell(sheet, a[0] ?? 0, a[1] ?? 0, top1, rowHeight * 2, 'Field:', [dash(view.field)], { middle: true });
+  drawCell(sheet, a[1] ?? 0, a[2] ?? 0, top1, rowHeight * 2, 'Well No.', [dash(view.wellName || `${view.field} ${view.wellNumber}`.trim())], { middle: true });
+  drawCell(sheet, a[2] ?? 0, a[3] ?? 0, top1, rowHeight, 'Well Type/Reservoir', [dash(view.wellType), dash(view.reservoir)], { middle: true });
   drawCell(sheet, a[2] ?? 0, a[3] ?? 0, top1 + rowHeight, rowHeight, 'Total Depth:', [view.totalDepth.trim() ? `+/- ${view.totalDepth} ft` : '—']);
   drawCell(sheet, a[3] ?? 0, a[4] ?? right, top1, rowHeight, 'DRILLSITE No./Type:');
   drawCell(sheet, a[3] ?? 0, a[4] ?? right, top1 + rowHeight, rowHeight, 'Cathodic Protection Required:');
@@ -286,9 +288,10 @@ function drawRelocationAndRemarks(sheet: Sheet, view: WldaLetterView): void {
 function drawWorkflowTable(sheet: Sheet, view: WldaLetterView): void {
   const { regular } = sheet.fonts;
   const right = MARGIN + CONTENT_WIDTH;
-  const edges = columnEdges([25, 33, 17, 25]);
+  const edges = columnEdges([27, 41, 14, 18]);
   const headHeight = 18;
   const rowHeight = 17;
+  const lineHeight = 10.5;
 
   sheet.ensureSpace(headHeight + rowHeight * Math.max(view.workflow.length, 1) + 8);
   const top = sheet.y;
@@ -307,15 +310,20 @@ function drawWorkflowTable(sheet: Sheet, view: WldaLetterView): void {
     return;
   }
   for (const row of view.workflow) {
-    sheet.ensureSpace(rowHeight);
+    // Long names and titles wrap inside their column, and the row grows to the tallest cell.
+    const cells = [row.name, row.title, row.status, row.approvedDate].map((cell, index) =>
+      wrap(cell, sheet.fonts.mono, 8.6, (edges[index + 1] ?? right) - (edges[index] ?? MARGIN) - 8),
+    );
+    const height = rowHeight + (Math.max(...cells.map(lines => lines.length)) - 1) * lineHeight;
+    sheet.ensureSpace(height);
     const rowTop = sheet.y;
-    sheet.rect(MARGIN, rowTop, CONTENT_WIDTH, rowHeight, { border: TABLE_LINE, borderWidth: 0.6 });
-    [row.name, row.title, row.status, row.approvedDate].forEach((cell, index) => {
+    sheet.rect(MARGIN, rowTop, CONTENT_WIDTH, height, { border: TABLE_LINE, borderWidth: 0.6 });
+    cells.forEach((lines, index) => {
       const from = edges[index] ?? MARGIN;
-      sheet.text(cell, from + 4, rowTop + 11.5, 8.6, sheet.fonts.mono);
+      lines.forEach((line, lineIndex) => sheet.text(line, from + 4, rowTop + 11.5 + lineIndex * lineHeight, 8.6, sheet.fonts.mono));
     });
-    edges.slice(1, -1).forEach(x => sheet.vline(x, rowTop, rowTop + rowHeight, 0.6, TABLE_LINE));
-    sheet.y += rowHeight;
+    edges.slice(1, -1).forEach(x => sheet.vline(x, rowTop, rowTop + height, 0.6, TABLE_LINE));
+    sheet.y += height;
   }
 }
 

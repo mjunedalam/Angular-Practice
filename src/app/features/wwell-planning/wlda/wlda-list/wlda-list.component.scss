@@ -1,0 +1,101 @@
+@use '../../shared/wwell-design-tokens' as tokens;
+
+:host {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.9rem;
+  border: 1px solid transparent;
+  border-radius: tokens.$radius-lg;
+  @include tokens.glass-panel;
+}
+
+// Kept in the page while a letter is open, so the filters are still there on the way back.
+:host([hidden]) {
+  display: none;
+}
+
+.wl__header,
+.wl__heading,
+.wl__search,
+.wl__error {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.wl__header {
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.wl__heading {
+  margin-right: auto;
+}
+
+.wl__title {
+  margin: 0;
+  font-family: tokens.$font-display;
+  font-size: tokens.$text-lg;
+  font-weight: 650;
+  color: tokens.$navy-deep;
+}
+
+.wl__count {
+  min-width: 22px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: tokens.alpha(tokens.$accent, 12%);
+  color: tokens.$accent;
+  font-size: tokens.$text-2xs;
+  font-weight: 650;
+  text-align: center;
+}
+
+.wl__search {
+  width: min(320px, 100%);
+  padding: 0.42rem 0.75rem;
+  background: tokens.$surface-alt;
+  border: 1px solid tokens.$border;
+  border-radius: 8px;
+
+  &:focus-within {
+    border-color: tokens.$accent;
+  }
+
+  mat-icon {
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+    color: tokens.$subtle;
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    font: inherit;
+    font-size: tokens.$text-sm;
+    color: tokens.$navy;
+  }
+}
+
+.wl__error {
+  font-size: tokens.$text-sm;
+  color: var(--wp-danger);
+}
+
+.wl__grid {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+
+::ng-deep .wl__grid .ag-row {
+  cursor: pointer;
+}

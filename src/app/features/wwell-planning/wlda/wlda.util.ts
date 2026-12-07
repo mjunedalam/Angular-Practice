@@ -337,3 +337,39 @@ export function viewOfLetter(
     distribution,
   };
 }
+
+/** One row of the WLDA grid; every value is what its column sorts and filters on. */
+export interface WldaGridRow {
+  readonly key: string;
+  readonly code: string;
+  readonly wellName: string;
+  readonly field: string;
+  readonly wellNumber: string;
+  readonly wellType: string;
+  readonly reservoir: string;
+  readonly totalDepth: number | null;
+  readonly status: string;
+  readonly statusColor: string;
+  readonly createdDate: string;
+  readonly createdBy: string;
+  readonly approvedDate: string;
+}
+
+export function wldaGridRow(letter: WldaLetter, isRecalling = false): WldaGridRow {
+  const badge = wldaBadgeMeta(letter);
+  return {
+    key: wldaKey(letter),
+    code: wldaCode(letter.ltrId),
+    wellName: wldaWellName(letter),
+    field: textOf(letter.wPrimHid),
+    wellNumber: textOf(letter.wNum),
+    wellType: textOf(letter.wellType),
+    reservoir: textOf(letter.targetForm),
+    totalDepth: letter.targetDpth,
+    status: isRecalling ? 'Recalling…' : badge.label,
+    statusColor: badge.color,
+    createdDate: letter.epCrDataDt?.slice(0, 10) ?? '',
+    createdBy: textOf(letter.epCrDataCd),
+    approvedDate: letter.sapWfAprvDt?.slice(0, 10) ?? '',
+  };
+}

@@ -36,6 +36,12 @@ app-wlda-form * {
   @include wsel.panel(tokens.$accent, tokens.$navy-deep);
   // A hair of air between the box and its list.
   margin-top: 4px;
+  // Portaled to <body>, so the page's hidden-scrollbar rule doesn't reach it.
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 
   // Options read at the same size as the trigger and never wrap, however narrow the field is.
   .mat-mdc-option {

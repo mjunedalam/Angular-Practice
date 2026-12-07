@@ -1,0 +1,37 @@
+<header class="wl__header">
+  <div class="wl__heading">
+    <h1 class="wl__title">WLDA</h1>
+    <span class="wl__count">{{ rows().length }}</span>
+  </div>
+  <label class="wl__search">
+    <mat-icon aria-hidden="true">search</mat-icon>
+    <input type="search" placeholder="Search all columns&hellip;" aria-label="Search all columns" [value]="search()" (input)="onSearch($event)" />
+  </label>
+  <button type="button" mat-flat-button color="primary" class="wl__new" [disabled]="loading()" (click)="create.emit()">
+    <mat-icon aria-hidden="true">add</mat-icon>New WLDA
+  </button>
+</header>
+
+@if (loadError(); as message) {
+  <div class="wl__error" role="alert">
+    {{ message }}
+    <button type="button" mat-button (click)="retry.emit()">Retry</button>
+  </div>
+}
+
+<ag-grid-angular
+  class="wl__grid"
+  [theme]="theme"
+  [rowData]="rows()"
+  [columnDefs]="columns"
+  [defaultColDef]="defaultColumn"
+  [getRowId]="rowId"
+  [loading]="loading()"
+  [quickFilterText]="search()"
+  [pagination]="true"
+  [paginationPageSize]="50"
+  [paginationPageSizeSelector]="[25, 50, 100]"
+  overlayNoRowsTemplate="No WLDA letters to show."
+  (cellClicked)="onCellClicked($event)"
+  (cellKeyDown)="onCellKeyDown($event)"
+/>

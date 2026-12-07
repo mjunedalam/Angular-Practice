@@ -1,5 +1,4 @@
-import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inject, signal, untracked } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, HostListener, computed, inject, signal } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -10,20 +9,21 @@ import { ComponentCanDeactivate } from '@guards/unsaved-changes.guard';
 import { NotificationService } from '@shared/components/notification/notification.service';
 import { ActionConfirmDialogService } from '@shared/components/action-confirm-dialog/action-confirm-dialog.service';
 import { WwellApprovalWorkflowCardComponent } from '../shared/wwell-approvals/wwell-approval-workflow-card/wwell-approval-workflow-card.component';
-import { WWELL_IR_LIST_BUCKETS, WWELL_IR_LIST_BUCKET_LABEL, WwellIrListBucket, isSapWorkflowTerminal } from '../wwell-ir/wwell-ir.config';
+import { isSapWorkflowTerminal } from '../wwell-ir/wwell-ir.config';
 import { WldaStore } from './store/wlda.store';
 import { WldaUploadDialogComponent } from './wlda-upload-dialog/wlda-upload-dialog.component';
 import { WldaFormComponent } from './wlda-form/wlda-form.component';
 import { WldaSheetComponent } from './wlda-sheet/wlda-sheet.component';
+import { WldaListComponent } from './wlda-list/wlda-list.component';
 import { WLDA_STATUS_META } from './wlda.config';
 import { downloadWldaPdf } from './wlda-pdf.util';
-import { WLDA_EMPTY_DRAFT, draftOfLetter, statusOfLetter, viewOfDraft, viewOfLetter, isWldaLocked, hasLiveWldaWorkflow, wldaBadgeMeta, wldaCode, wldaLinkLabel, wldaKey, wldaListBucket, wldaWellName } from './wlda.util';
+import { WLDA_EMPTY_DRAFT, draftOfLetter, statusOfLetter, viewOfDraft, viewOfLetter, isWldaLocked, hasLiveWldaWorkflow, wldaBadgeMeta, wldaCode, wldaLinkLabel, wldaKey, wldaGridRow, wldaWellName } from './wlda.util';
 import { WWELL_SAP_PROGRESS, wwellSapActivity } from '../shared/wwell-sap-progress.config';
 
 @Component({
   selector: 'app-wlda',
   standalone: true,
-  imports: [FormsModule, MatButtonModule, MatIconModule, MatProgressSpinnerModule, MatTooltipModule, WldaFormComponent, WldaSheetComponent, WwellApprovalWorkflowCardComponent],
+  imports: [WldaListComponent, MatButtonModule, MatIconModule, MatProgressSpinnerModule, MatTooltipModule, WldaFormComponent, WldaSheetComponent, WwellApprovalWorkflowCardComponent],
   templateUrl: './wlda.component.html',
   styleUrl: './wlda.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -34,30 +34,13 @@ export class WldaComponent implements ComponentCanDeactivate {
   private readonly notify = inject(NotificationService);
   private readonly dialog = inject(MatDialog);
 
-  protected readonly searchTerm = signal('');
-  /** The one status filter showing; a letter lives in exactly one (see wldaListBucket). */
-  protected readonly bucketFilter = signal<WwellIrListBucket>('draft');
-  protected readonly statusChips = WWELL_IR_LIST_BUCKETS;
-  protected readonly statusChipLabels = WWELL_IR_LIST_BUCKET_LABEL;
   protected readonly downloading = signal(false);
   protected readonly statusMeta = WLDA_STATUS_META;
-  /** Sticky like the IR page: rows open in 'edit' until a row's eye icon (or the View toggle) switches to read-only. */
-  protected readonly detailMode = signal<'view' | 'edit'>('edit');
   protected readonly viewTab = signal<'details' | 'letter' | 'attachments'>('details');
 
-  protected readonly bucketCounts = computed(() => {
-    const buckets = this.store.letters().map(wldaListBucket);
-    return new Map(this.statusChips.map(chip => [chip, buckets.filter(bucket => bucket === chip).length]));
-  });
-
-  /** The letters of the showing filter, before the search narrows them. */
-  protected readonly bucketLetters = computed(() => this.store.letters().filter(letter => wldaListBucket(letter) === this.bucketFilter()));
-
   protected readonly rows = computed(() => {
-    const term = this.searchTerm().trim().toLowerCase();
-    const letters = this.bucketLetters();
-    if (!term) return letters;
-    return letters.filter(letter => [wldaCode(letter.ltrId), wldaWellName(letter)].some(value => value.toLowerCase().includes(term)));
+    const recalling = this.store.recallRequestingKeys();
+    return this.store.letters().map(letter => wldaGridRow(letter, recalling.includes(wldaKey(letter))));
   });
 
   /** What the sheet shows: the draft while creating, the saved letter (with draft overrides) otherwise. */
@@ -89,9 +72,6 @@ export class WldaComponent implements ComponentCanDeactivate {
       .map(plan => (plan.wNum ?? '').trim())
       .filter(Boolean);
   });
-
-  /** Set by the Back arrow so the auto-select below doesn't immediately reopen what was just closed. */
-  private readonly deselected = signal(false);
 
   protected readonly isSapBusy = computed(() => this.store.sapProgress() !== null);
   protected readonly isReopening = computed(() => this.store.sapProgress() === WWELL_SAP_PROGRESS.reopening);
@@ -127,19 +107,14 @@ export class WldaComponent implements ComponentCanDeactivate {
   }
 
   constructor() {
-    // Like the IR page, opening WLDA lands on the first letter instead of an empty detail pane.
-    effect(() => {
-      if (this.deselected() || this.store.draft() || this.store.selectedKey() !== null) return;
-      const first = this.rows()[0];
-      if (first) untracked(() => this.open(wldaKey(first)));
-    });
+    // WLDA opens on the grid. The store outlives the page, so only unsaved work is brought back.
+    if (!this.store.draft() || !this.store.isDirty()) {
+      this.store.discardDraft();
+      this.store.select(null);
+    }
   }
 
   protected readonly canSave = computed(() => this.store.draftErrors().length === 0 && !this.store.saving());
-
-  protected code(letter: WldaLetter): string {
-    return wldaCode(letter.ltrId);
-  }
 
   protected detailRows(view: WldaLetterView): readonly { label: string; value: string }[] {
     return [
@@ -171,63 +146,31 @@ export class WldaComponent implements ComponentCanDeactivate {
     return (letter ? wldaWellName(letter) : typed) || 'Untitled well';
   });
 
-  protected wellLabel(letter: WldaLetter): string {
-    return wldaWellName(letter) || 'Unnamed well';
-  }
-
   protected status(letter: WldaLetter) {
     // Only the open letter's approval steps are loaded.
     return wldaBadgeMeta(letter, wldaKey(letter) === this.store.selectedKey() ? this.store.approvalChain() : []);
   }
 
-  protected isRecalling(letter: WldaLetter): boolean {
-    return this.store.recallRequestingKeys().includes(wldaKey(letter));
+  /** A grid row: opens the letter read-only; Edit and Delete are in its toolbar. */
+  protected openLetter(key: string): void {
+    this.viewTab.set('details');
+    this.store.select(key);
   }
 
-  protected isActive(letter: WldaLetter): boolean {
-    return wldaKey(letter) === this.store.selectedKey();
-  }
-
-  /** Switches the filter and opens the first letter of the new list, as the IR page does. */
-  protected selectChip(bucket: WwellIrListBucket): void {
-    if (bucket === this.bucketFilter()) return;
-    this.guardUnsaved(() => {
-      this.bucketFilter.set(bucket);
-      this.deselected.set(false);
-      const first = this.rows()[0];
-      if (first) this.open(wldaKey(first));
-      else this.store.select(null);
-    });
-  }
-
-  protected select(letter: WldaLetter): void {
-    this.guardUnsaved(() => {
-      this.deselected.set(false);
-      this.open(wldaKey(letter));
-    });
-  }
-
-  /** The row's eye icon: opens the letter read-only (Details / WLDA Letter tabs) and stays read-only for the next rows. */
-  protected viewLetter(letter: WldaLetter): void {
-    this.guardUnsaved(() => {
-      this.deselected.set(false);
-      this.detailMode.set('view');
-      this.store.select(wldaKey(letter));
-    });
+  /** The grid's pencil: opens the letter straight into the editor (a locked one asks first). */
+  protected editLetter(key: string): void {
+    this.openLetter(key);
+    this.showEdit();
   }
 
   /** The toolbar's View toggle: drop the draft and show the saved letter read-only. */
   protected showView(): void {
-    this.guardUnsaved(() => {
-      this.detailMode.set('view');
-      this.store.discardDraft();
-    });
+    this.guardUnsaved(() => this.store.discardDraft());
   }
 
   protected showEdit(): void {
     const letter = this.store.selectedLetter();
     if (!letter || !isWldaLocked(letter)) {
-      this.detailMode.set('edit');
       this.store.startEdit();
       return;
     }
@@ -255,36 +198,20 @@ export class WldaComponent implements ComponentCanDeactivate {
           return;
         }
         // The panel stays read-only until the reset is saved, then switches to the editor.
-        this.detailMode.set('edit');
         this.store.reopenLetter();
       });
   }
 
-  private open(key: string): void {
-    this.store.select(key);
-    if (this.detailMode() === 'edit') this.store.startEdit();
-  }
-
   protected newDraft(): void {
-    this.guardUnsaved(() => {
-      this.deselected.set(false);
-      // The new letter is a Draft: show the list it will land in.
-      this.bucketFilter.set('draft');
-      this.store.startDraft();
-    });
+    this.guardUnsaved(() => this.store.startDraft());
   }
 
-  /** Toolbar arrow: discards a new draft, otherwise closes the open letter (IR-style Back) without auto-reopening it. */
+  /** Toolbar arrow: back to the grid. */
   protected goBack(): void {
     this.guardUnsaved(() => {
-      if (this.store.mode() === 'create') {
-        this.store.discardDraft();
-        return;
-      }
-      this.deselected.set(true);
-      this.detailMode.set('view');
+      const wasCreating = this.store.mode() === 'create';
       this.store.discardDraft();
-      this.store.select(null);
+      if (!wasCreating) this.store.select(null);
     });
   }
 
@@ -341,10 +268,7 @@ export class WldaComponent implements ComponentCanDeactivate {
         hint: 'Only this letter is locked until SAP confirms. You can keep working elsewhere.',
       })
       .subscribe(confirmed => {
-        if (!confirmed) return;
-        // Recalling alone is not a request to edit.
-        this.detailMode.set('view');
-        this.store.recallLetter();
+        if (confirmed) this.store.recallLetter();
       });
   }
 
@@ -428,9 +352,10 @@ export class WldaComponent implements ComponentCanDeactivate {
       });
   }
 
-  protected confirmDelete(): void {
-    const letter = this.store.selectedLetter();
-    if (!letter) return;
+  /** The toolbar's bin deletes the open letter; the grid's names its row. */
+  protected confirmDelete(key = this.store.selectedKey()): void {
+    const letter = this.store.letters().find(item => wldaKey(item) === key);
+    if (!letter || !this.canDeactivate()) return;
     if (hasLiveWldaWorkflow(letter)) {
       this.notify.warn(`Recall ${wldaCode(letter.ltrId)} before deleting it. It can be deleted once SAP closes its approval.`);
       return;
@@ -446,7 +371,7 @@ export class WldaComponent implements ComponentCanDeactivate {
         severity: 'danger',
       })
       .subscribe(confirmed => {
-        if (confirmed) this.store.deleteLetter();
+        if (confirmed) this.store.deleteLetter(wldaKey(letter));
       });
   }
 

@@ -755,28 +755,32 @@ export const WldaStore = signalStore(
         resetToDraft(letter);
       },
 
-      /** Deletes the letter, then its S3 files best-effort (the row is already gone, so a failure only leaves orphans). */
-      deleteLetter(): void {
-        const letter = store.selectedLetter();
+      /** Deletes the letter, then its S3 files best-effort (the row is already gone, so a failure only leaves orphans).
+       *  The files are listed first: a letter deleted from the grid was never opened, so they aren't loaded. */
+      deleteLetter(key: string | null = store.selectedKey()): void {
+        const letter = key === null ? undefined : listedLetter(key);
         if (!letter || store.deleting() || isRecallLocked(letter) || hasLiveWldaWorkflow(letter)) return;
         patchState(store, { deleting: true });
-        const keys = store.storedAttachments().flatMap(file => (file.key ? [file.key] : []));
+        let isUnlisted = false;
 
-        wldaService
-          .deleteLetter(letter.prewapSeq, letter.ltrId)
-          .pipe(switchMap(() => deleteStored(keys, new Map())))
+        s3.search(`${wldaS3Prefix(letter.prewapSeq, letter.ltrId)}/`)
+          .pipe(
+            map(res => res.objects.map(object => object.OBJ_KEY)),
+            catchError(() => {
+              isUnlisted = true;
+              return of<string[]>([]);
+            }),
+            switchMap(keys => wldaService.deleteLetter(letter.prewapSeq, letter.ltrId).pipe(switchMap(() => deleteStored(keys, new Map())))),
+          )
           .subscribe({
             next: orphaned => {
-              const key = wldaKey(letter);
               patchState(store, {
                 deleting: false,
-                draft: null,
-                selectedKey: null,
-                storedAttachments: [],
                 letters: store.letters().filter(item => wldaKey(item) !== key),
+                ...(store.selectedKey() === key ? { draft: null, selectedKey: null, storedAttachments: [] } : {}),
               });
               notify.info(`${wldaCode(letter.ltrId)} deleted.`);
-              if (orphaned.length > 0) notify.error(`Letter deleted, but ${orphaned.length} stored file(s) could not be removed.`);
+              if (isUnlisted || orphaned.length > 0) notify.error('Letter deleted, but its stored files could not all be removed.');
             },
             error: (err: unknown) => {
               patchState(store, { deleting: false });

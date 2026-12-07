@@ -177,12 +177,15 @@
   overflow-wrap: anywhere;
 }
 
-.ws__type .ws__value:first-of-type {
-  margin-top: 0.15rem;
-}
-
 .ws__type .ws__value + .ws__value {
   margin-top: 0;
+}
+
+// Field, Well No. and Well Type/Reservoir sit in the middle of their cell instead.
+.ws__field .ws__value,
+.ws__well-no .ws__value,
+.ws__type .ws__value:last-of-type {
+  margin-bottom: auto;
 }
 
 .ws__value--link {
