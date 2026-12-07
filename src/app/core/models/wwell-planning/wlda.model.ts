@@ -29,6 +29,8 @@ export interface WldaLetter {
   readonly currentFlg: string | null;
   /** 'Y' / 'N'; null on letters saved before the choice was stored. */
   readonly cathodicProtectFlg: string | null;
+  /** Not a database column: WldaService remembers the BI choice until the page is reloaded. */
+  readonly businessLine?: WldaBusinessLine;
 }
 
 /** The plan columns the create form shows, from `GET /planning/api/v1/prewaps` (EXAD_RCD_PREWAP). */
@@ -86,7 +88,7 @@ export interface WldaDraft {
   readonly totalDepth: string;
   /** Cathodic protection required — saved with the letter when it is created. */
   readonly cathodicProtection: boolean;
-  /** The BI toggle on the create form. Not saved: there is no column for it. */
+  /** The BI toggle: picks the SAP scenario and the "Initiated By" manager. Not saved: there is no column for it. */
   readonly businessLine: WldaBusinessLine;
   /** SV_XUTM_CORD — East (X), NUMBER(8,2). */
   readonly svXutmCord: string;
@@ -132,6 +134,8 @@ export interface WldaLetterView {
   readonly reservoir: string;
   readonly totalDepth: string;
   readonly gosp: string;
+  /** Printed under "Manager" in the Initiated By box. */
+  readonly initiatorDivision: string;
   readonly north: string;
   readonly east: string;
   readonly zone: string;

@@ -253,7 +253,7 @@ function drawFieldGrid(sheet: Sheet, view: WldaLetterView): void {
   const height3 = 50;
   const c = columnEdges([27, 22, 17, 34]);
   [c[1], c[2], c[3]].forEach(x => sheet.vline(x ?? 0, top3, top3 + height3, 0.8));
-  drawCell(sheet, c[0] ?? 0, c[1] ?? 0, top3, height3, 'Initiated By:');
+  drawCell(sheet, c[0] ?? 0, c[1] ?? 0, top3, height3, 'Initiated By:', ['Manager', view.initiatorDivision]);
   drawCell(sheet, c[1] ?? 0, c[2] ?? 0, top3, height3, 'Endorsed By:', ['Production & Facilities', 'Development Dept.']);
   drawCell(sheet, c[2] ?? 0, c[3] ?? 0, top3, height3, 'Endorsed By:', ['Land Affairs Dept.'], { underline: true });
   drawCell(sheet, c[3] ?? 0, c[4] ?? right, top3, height3, 'Approved By:', ['Sr. VP PETROLEUM ENGRG & DEVEL']);

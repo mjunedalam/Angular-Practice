@@ -2198,3 +2198,10 @@ on the final architecture — each step driven by a specific user correction, no
 - No new table column and no backend change: `GET /dropdown-menus` already returns every menu. The free-text Distribution box on the form is replaced by a read-only scrolling list.
 - Data script: `docs/wlda/exad_dhub_lkup_data_wlda_distribution.sql` (re-runnable, `SET DEFINE OFF` because of the `&` in names); the same rows are in agwa-planning's local init script `07-exad-dhub-lkup-data.sql`.
 - Not run against a database from here (Docker unreachable). Names are copied from the screenshot as printed, e.g. "R S-103" and lower-case "infrastructure".
+
+## 2026-12-07 — WLDA: BI 58 / BI 60 sets the SAP scenario and the initiating manager
+
+- Submit for Approval sends `scenario_id` `WW58` for BI 58 and `WW60` for BI 60 (it used to send the IR's scenario).
+- "Initiated By" on the sheet and PDF shows "Manager" with the division on the line below: "Groundwater Div" (BI 58) or "SA Oil Drilling Engineering Div." (BI 60).
+- The BI toggle now also shows in Edit.
+- No column yet: the choice is held in memory only, so after a page reload a letter falls back to BI 60.

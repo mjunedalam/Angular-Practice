@@ -21,7 +21,7 @@ import {
 import { WwellRecallService } from '../../shared/wwell-recall.service';
 import { attachmentReadError } from '../../shared/wwell-attachment-error.util';
 import { WldaService } from '../wlda.service';
-import { WLDA_DISTRIBUTION_MENU, WLDA_SAP_PROCESS_ID, WLDA_SAP_SCENARIO_ID, WLDA_SAP_WF_STATUS_APPROVED, WLDA_SAP_WF_STATUS_DRAFT, WLDA_SAP_WF_STATUS_IN_PROGRESS, buildWldaSapWorkflowTitle } from '../wlda.config';
+import { WLDA_BUSINESS_LINE_APPROVAL, WLDA_DEFAULT_BUSINESS_LINE, WLDA_DISTRIBUTION_MENU, WLDA_SAP_PROCESS_ID, WLDA_SAP_WF_STATUS_APPROVED, WLDA_SAP_WF_STATUS_DRAFT, WLDA_SAP_WF_STATUS_IN_PROGRESS, buildWldaSapWorkflowTitle } from '../wlda.config';
 import { buildWldaPdf } from '../wlda-pdf.util';
 import {
   WLDA_EMPTY_DRAFT,
@@ -266,7 +266,7 @@ export const WldaStore = signalStore(
                   initiator_network_id: networkId(),
                   requester_network_id: networkId(),
                   process_id: WLDA_SAP_PROCESS_ID,
-                  scenario_id: WLDA_SAP_SCENARIO_ID,
+                  scenario_id: WLDA_BUSINESS_LINE_APPROVAL[letter.businessLine ?? WLDA_DEFAULT_BUSINESS_LINE].sapScenarioId,
                   workflow_id: String(seq),
                   attachment_files: attachmentFiles,
                   body: [],
@@ -629,6 +629,7 @@ export const WldaStore = signalStore(
           )
           .subscribe({
             next: ({ result, failed }) => {
+              wldaService.rememberBusinessLine(result, draft.businessLine);
               // The draft stays up (now keyed to the saved letter) until the fresh row lands, so the page stays in the editor.
               patchState(store, { saving: false, selectedKey: wldaKey(result), storedAttachments: [], draft: { ...draft, prewapSeq: result.prewapSeq, files: [], removedKeys: [] } });
               notify.info(`${wldaCode(result.ltrId)} saved as Draft.`);
@@ -669,6 +670,7 @@ export const WldaStore = signalStore(
           )
           .subscribe({
             next: ({ removeFailed, uploadFailed }) => {
+              wldaService.rememberBusinessLine(letter, draft.businessLine);
               patchState(store, { saving: false, draft: { ...draft, files: [], removedKeys: [] } });
               notify.info(`${wldaCode(letter.ltrId)} updated.`);
               if (removeFailed.length > 0) notify.error(`Could not remove: ${removeFailed.join(', ')}`);

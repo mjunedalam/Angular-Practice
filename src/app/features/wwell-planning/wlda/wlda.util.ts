@@ -12,7 +12,7 @@ import {
 import { ApprovalChainStep, ApprovalStepStatus } from '@models/wwell-planning/wwell-planning.model';
 import { WwellIrListBucket, isIrLegacy, isSapWorkflowRecalled, isSapWorkflowTerminal } from '../wwell-ir/wwell-ir.config';
 import { WWELL_STATUS_COLORS, WwellStatusMeta, wwellStatusMeta } from '../shared/wwell-status.config';
-import { WLDA_SAP_WF_STATUS_DRAFT, WLDA_STATUS_META } from './wlda.config';
+import { WLDA_BUSINESS_LINE_APPROVAL, WLDA_DEFAULT_BUSINESS_LINE, WLDA_SAP_WF_STATUS_DRAFT, WLDA_STATUS_META } from './wlda.config';
 
 /** Column bounds of EXAD_AGWA_WLDA_LTR — checked here so a bad value is explained, not an ORA error. */
 export const WLDA_MAX_X_UTM = 999_999.99;
@@ -33,7 +33,7 @@ export const WLDA_EMPTY_DRAFT: WldaDraft = {
   wellType: '',
   totalDepth: '',
   cathodicProtection: false,
-  businessLine: 'BI 60',
+  businessLine: WLDA_DEFAULT_BUSINESS_LINE,
   svXutmCord: '',
   svYutmCord: '',
   svUtmZn: '',
@@ -218,6 +218,7 @@ export function draftOfLetter(letter: WldaLetter): WldaDraft {
   return {
     ...WLDA_EMPTY_DRAFT,
     prewapSeq: letter.prewapSeq,
+    businessLine: letter.businessLine ?? WLDA_DEFAULT_BUSINESS_LINE,
     waterWellName: wldaWellName(letter).replace(' ', '-'),
     field: textOf(letter.wPrimHid),
     wellNumber: textOf(letter.wNum),
@@ -291,6 +292,7 @@ export function viewOfDraft(draft: WldaDraft, plan: WldaPrewap | null, distribut
     reservoir: draft.reservoir,
     totalDepth: draft.totalDepth,
     gosp: textOf(plan?.gospAreaPlant),
+    initiatorDivision: WLDA_BUSINESS_LINE_APPROVAL[draft.businessLine].initiatorDivision,
     north: draft.svYutmCord,
     east: draft.svXutmCord,
     zone: draft.svUtmZn,
@@ -319,6 +321,7 @@ export function viewOfLetter(
   const visibleStored = draft ? stored.filter(file => !draft.removedKeys.includes(file.key ?? '')) : stored;
   return {
     ...baseView(letter),
+    initiatorDivision: WLDA_BUSINESS_LINE_APPROVAL[draft?.businessLine ?? letter.businessLine ?? WLDA_DEFAULT_BUSINESS_LINE].initiatorDivision,
     code: wldaCode(letter.ltrId),
     wellName: '',
     cathodic: cathodicOf(letter.cathodicProtectFlg),

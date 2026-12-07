@@ -6,17 +6,15 @@
     </p>
   }
 
-  @if (isCreate()) {
-    <div class="wf__bi" role="radiogroup" aria-label="BI">
-      <span class="wf__bi-thumb" [class.wf__bi-thumb--end]="draft().businessLine === businessLines[1]" aria-hidden="true"></span>
-      @for (option of businessLines; track option) {
-        <label class="wf__bi-option">
-          <input class="wf__bi-input" type="radio" name="wf-business-line" [value]="option" [checked]="draft().businessLine === option" (change)="setBusinessLine(option)" />
-          <span class="wf__bi-text">{{ option }}</span>
-        </label>
-      }
-    </div>
-  }
+  <div class="wf__bi" role="radiogroup" aria-label="BI">
+    <span class="wf__bi-thumb" [class.wf__bi-thumb--end]="draft().businessLine === businessLines[1]" aria-hidden="true"></span>
+    @for (option of businessLines; track option) {
+      <label class="wf__bi-option">
+        <input class="wf__bi-input" type="radio" name="wf-business-line" [value]="option" [checked]="draft().businessLine === option" (change)="setBusinessLine(option)" />
+        <span class="wf__bi-text">{{ option }}</span>
+      </label>
+    }
+  </div>
 
   <div class="wf__field" [class.wf__field--modified]="changed('prewapSeq')">
     <span class="wf__label" id="wf-link">Link to Water Well @if (isRequired()) {<i>*</i>}</span>

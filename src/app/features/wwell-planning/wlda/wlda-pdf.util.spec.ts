@@ -4,7 +4,7 @@ import { buildWldaPdf } from './wlda-pdf.util';
 
 const baseView: WldaLetterView = {
   code: 'WLDA-7', wellName: 'SHYB-1031', cathodic: false, status: 'approved', date: '2026-02-10T10:00:00', field: 'SHYB', wellNumber: '1031', wellType: 'Drilling Water Supply',
-  reservoir: 'UMM ER RADHUMA', totalDepth: '3000', gosp: '', north: '2499203', east: '809640', zone: '39',
+  reservoir: 'UMM ER RADHUMA', totalDepth: '3000', gosp: '', initiatorDivision: 'Groundwater Div', north: '2499203', east: '809640', zone: '39',
   remarks: 'A remark', attachments: [], workflow: [], distribution: [],
 };
 
