@@ -1,8 +1,14 @@
 @use '../../shared/wwell-design-tokens' as tokens;
+@use '../wlda-motion' as motion;
+
+@include motion.keyframes;
 
 :host {
   display: flex;
   flex: 1;
+  // The card ends with the table instead of stretching down the page.
+  align-self: flex-start;
+  max-height: 100%;
   flex-direction: column;
   gap: 0.75rem;
   min-width: 0;
@@ -11,9 +17,11 @@
   border: 1px solid transparent;
   border-radius: tokens.$radius-lg;
   @include tokens.glass-panel;
+  // Replays each time the grid is shown again on the way back from a letter.
+  @include motion.enter($x: -12px, $y: 0);
 }
 
-// Kept in the page while a letter is open, so the filters are still there on the way back.
+// Kept in the page while a letter is open, so the search is still there on the way back.
 :host([hidden]) {
   display: none;
 }
@@ -90,12 +98,32 @@
   color: var(--wp-danger);
 }
 
+// As tall as its rows; with more rows than fit, it shrinks to the page and scrolls under a fixed header.
 .wl__grid {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   width: 100%;
 }
 
-::ng-deep .wl__grid .ag-row {
-  cursor: pointer;
+::ng-deep .wl__grid {
+  .ag-row {
+    cursor: pointer;
+  }
+
+  // Equal-width digits, so depths and dates line up down the column.
+  .ag-cell {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ag-header-cell-text {
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  // The pager sits in the middle of the table's footer.
+  .ag-paging-panel {
+    justify-content: center;
+    gap: 2rem;
+    font-size: tokens.$text-sm;
+  }
 }

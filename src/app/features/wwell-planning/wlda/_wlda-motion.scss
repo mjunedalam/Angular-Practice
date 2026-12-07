@@ -1,0 +1,19 @@
+@use '../shared/wwell-design-tokens' as tokens;
+
+// Entrance motion for the WLDA screens. Only opacity and transform move, and nothing for reduced-motion users.
+@mixin keyframes {
+  @keyframes wlda-enter {
+    from {
+      opacity: 0;
+      transform: translate(var(--wlda-from-x, 0), var(--wlda-from-y, 10px));
+    }
+  }
+}
+
+@mixin enter($x: 0, $y: 10px, $delay: 0ms) {
+  @media (prefers-reduced-motion: no-preference) {
+    --wlda-from-x: #{$x};
+    --wlda-from-y: #{$y};
+    animation: wlda-enter 280ms tokens.$ease-out $delay backwards;
+  }
+}

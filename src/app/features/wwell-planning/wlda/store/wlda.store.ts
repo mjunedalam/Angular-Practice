@@ -542,6 +542,8 @@ export const WldaStore = signalStore(
       },
 
       loadAll(): void {
+        // The first visit asks twice: when the store is created and when the page opens.
+        if (store.loading()) return;
         patchState(store, { loading: true, loadError: null });
         // The letters are usable without the list, so a failed lookup only warns and leaves the placeholder.
         const distribution$ = irService.getDropdownMenus().pipe(

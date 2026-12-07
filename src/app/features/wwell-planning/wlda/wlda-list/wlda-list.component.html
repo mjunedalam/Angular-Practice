@@ -21,6 +21,7 @@
 
 <ag-grid-angular
   class="wl__grid"
+  [style.height.px]="gridHeight()"
   [theme]="theme"
   [rowData]="rows()"
   [columnDefs]="columns"
@@ -29,8 +30,9 @@
   [loading]="loading()"
   [quickFilterText]="search()"
   [pagination]="true"
-  [paginationPageSize]="50"
-  [paginationPageSizeSelector]="[25, 50, 100]"
+  [paginationPageSize]="pageSize"
+  [paginationPageSizeSelector]="pageSizes"
+  (paginationChanged)="onPaginationChanged($event)"
   overlayNoRowsTemplate="No WLDA letters to show."
   (cellClicked)="onCellClicked($event)"
   (cellKeyDown)="onCellKeyDown($event)"

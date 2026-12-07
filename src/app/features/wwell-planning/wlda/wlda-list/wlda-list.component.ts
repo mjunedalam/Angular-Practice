@@ -2,11 +2,24 @@ import { ChangeDetectionStrategy, Component, input, output, signal } from '@angu
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { AgGridAngular } from 'ag-grid-angular';
-import { CellClickedEvent, CellKeyDownEvent, FullWidthCellKeyDownEvent } from 'ag-grid-community';
+import { CellClickedEvent, CellKeyDownEvent, FullWidthCellKeyDownEvent, PaginationChangedEvent } from 'ag-grid-community';
 import { WldaGridRow } from '../wlda.util';
-import { WLDA_GRID_COLUMNS, WLDA_GRID_DEFAULT_COLUMN, WLDA_GRID_THEME } from './wlda-list.config';
+import {
+  WLDA_GRID_COLUMNS,
+  WLDA_GRID_DEFAULT_COLUMN,
+  WLDA_GRID_PAGE_SIZE_KEY,
+  WLDA_GRID_PAGE_SIZES,
+  WLDA_GRID_THEME,
+  wldaGridHeight,
+} from './wlda-list.config';
 
-/** The WLDA landing page: every letter in one grid, filterable on any column. */
+/** The rows per page the user last chose, else the first option. */
+function savedPageSize(): number {
+  const saved = Number(localStorage.getItem(WLDA_GRID_PAGE_SIZE_KEY));
+  return WLDA_GRID_PAGE_SIZES.includes(saved) ? saved : WLDA_GRID_PAGE_SIZES[0]!;
+}
+
+/** The WLDA landing page: every letter in one grid, with one search across all columns. */
 @Component({
   selector: 'app-wlda-list',
   standalone: true,
@@ -31,7 +44,17 @@ export class WldaListComponent {
   protected readonly columns = WLDA_GRID_COLUMNS;
   protected readonly defaultColumn = WLDA_GRID_DEFAULT_COLUMN;
   protected readonly theme = WLDA_GRID_THEME;
+  protected readonly pageSizes = WLDA_GRID_PAGE_SIZES;
+  protected readonly pageSize = savedPageSize();
+  protected readonly gridHeight = signal(wldaGridHeight(0));
   protected readonly rowId = (params: { data: WldaGridRow }): string => params.data.key;
+
+  protected onPaginationChanged(event: PaginationChangedEvent<WldaGridRow>): void {
+    const size = event.api.paginationGetPageSize();
+    if (event.newPageSize) localStorage.setItem(WLDA_GRID_PAGE_SIZE_KEY, String(size));
+    const rowsLeft = event.api.getDisplayedRowCount() - event.api.paginationGetCurrentPage() * size;
+    this.gridHeight.set(wldaGridHeight(Math.max(0, Math.min(size, rowsLeft))));
+  }
 
   protected onSearch(event: Event): void {
     this.search.set((event.target as HTMLInputElement).value);

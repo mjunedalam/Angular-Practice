@@ -34,7 +34,7 @@ export class WwellPlanningService {
 
   private get apiUrl(): string {
     const serverUrl = this.extConfigService.settings.planningServiceUrl ?? '';
-    return `${serverUrl}/planning/api/v1`;
+    return `${serverUrl}/v1`;
   }
 
   getRequests(): Observable<WwellPlanningRequest[]> {

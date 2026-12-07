@@ -6,8 +6,8 @@ import { ApiResponse } from 'src/app/shared/models/wwell/api-response.model';
 import { ExternalConfigService } from 'src/app/shared/services/external-config.service';
 import { wldaKey } from './wlda.util';
 
-/** An exad_rcd_prewap row as `GET /prewaps` returns it (`select a.*`, column names camel-cased; an empty column can be
- *  missing). Only the columns WLDA reads are listed. */
+/** An exad_rcd_prewap row as `GET /prewaps` returns it (`select a.*`, column names camel-cased; an empty column is
+ *  null). Only the columns WLDA reads are listed. */
 interface WldaPrewapRow {
   readonly prewapSeq: number;
   readonly wPrimHid?: string | null;
@@ -40,7 +40,7 @@ export class WldaService {
 
   private get apiUrl(): string {
     const serverUrl = this.extConfigService.settings.planningServiceUrl ?? '';
-    return `${serverUrl}/planning/api/v1`;
+    return `${serverUrl}/v1`;
   }
 
   /**

@@ -1,6 +1,7 @@
 @use '../shared/wwell-design-tokens' as tokens;
 @use '../shared/wwell-material' as wmat;
 @use '../wwell-ir/wwell-ir-light-theme' as lt;
+@use './wlda-motion' as motion;
 
 // Same light-theme refinement the Integrated Requirements screens use, so the two modules read as one feature.
 :host-context(:root:not([data-wp-theme='dark'])) {
@@ -863,4 +864,30 @@
 // The attachments list lines up with the title and tabs above it.
 .wlda__attachments {
   padding: 0 var(--ledger-pad);
+}
+
+// ── Motion: opening a letter, switching View / Edit and changing tabs. Each runs as its element appears. ──
+@include motion.keyframes;
+
+.wlda__toolbar {
+  @include motion.enter($y: -8px);
+}
+
+.wlda__pane--letter {
+  @include motion.enter($y: 14px, $delay: 50ms);
+}
+
+.wlda__pane--form {
+  @include motion.enter($x: -16px, $y: 0);
+}
+
+.wlda__approval {
+  @include motion.enter($x: 16px, $y: 0, $delay: 100ms);
+}
+
+.wlda__ledger-head,
+.wlda__tabs,
+.wlda__tabpanel > *,
+.wlda__recall-note {
+  @include motion.enter($y: 8px);
 }

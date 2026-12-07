@@ -7,7 +7,7 @@
 /** `draft` = saved, not yet sent to SAP; `submitted` = SAP workflow in progress; `approved` = SAP APPROVED; `rejected` = SAP Rejected/Cancelled/Recalled; `legacy` = carried over with SAP_WF_STATUS "LEGACY". */
 export type WldaStatus = 'draft' | 'submitted' | 'approved' | 'rejected' | 'legacy';
 
-/** One row of `GET /planning/api/v1/wlda-letters` — the letter columns plus its joined plan columns. */
+/** One row of `GET /v1/wlda-letters` — the letter columns plus its joined plan columns. */
 export interface WldaLetter {
   readonly prewapSeq: number;
   readonly ltrId: number;
@@ -33,7 +33,7 @@ export interface WldaLetter {
   readonly businessLine?: WldaBusinessLine;
 }
 
-/** The plan columns the create form shows, from `GET /planning/api/v1/prewaps` (EXAD_RCD_PREWAP). */
+/** The plan columns the create form shows, from `GET /v1/prewaps` (EXAD_RCD_PREWAP). */
 export interface WldaPrewap {
   readonly prewapSeq: number;
   readonly wPrimHid: string | null;
@@ -48,7 +48,7 @@ export interface WldaPrewap {
   readonly surfaceEast?: number | null;
 }
 
-/** Body of `POST /planning/api/v1/prewaps/{prewapSeq}/wlda-letters`; prewapSeq travels in the path. */
+/** Body of `POST /v1/prewaps/{prewapSeq}/wlda-letters`; prewapSeq travels in the path. */
 export interface WldaCreatePayload {
   readonly svXutmCord: number | null;
   readonly svYutmCord: number | null;

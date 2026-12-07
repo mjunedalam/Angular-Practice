@@ -1,4 +1,7 @@
 import { ChangeDetectionStrategy, Component, HostListener, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NavigationSkipped, Router } from '@angular/router';
+import { filter } from 'rxjs';
 import { MatDialog } from '@angular/material/dialog';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -107,11 +110,23 @@ export class WldaComponent implements ComponentCanDeactivate {
   }
 
   constructor() {
-    // WLDA opens on the grid. The store outlives the page, so only unsaved work is brought back.
-    if (!this.store.draft() || !this.store.isDirty()) {
+    this.showLatestList();
+    // The sidebar's WLDA while already on WLDA: the router skips it, as the address does not change.
+    inject(Router)
+      .events.pipe(
+        filter(event => event instanceof NavigationSkipped && event.url.includes('/wlda')),
+        takeUntilDestroyed(),
+      )
+      .subscribe(() => this.showLatestList());
+  }
+
+  /** WLDA from the sidebar always lands on the grid with freshly read letters; unsaved work is confirmed first. */
+  private showLatestList(): void {
+    this.guardUnsaved(() => {
       this.store.discardDraft();
       this.store.select(null);
-    }
+      this.store.loadAll();
+    });
   }
 
   protected readonly canSave = computed(() => this.store.draftErrors().length === 0 && !this.store.saving());
