@@ -43,12 +43,9 @@ export const WLDA_GRID_DEFAULT_COLUMN: ColDef<WldaGridRow> = {
 };
 
 export const WLDA_GRID_COLUMNS: ColDef<WldaGridRow>[] = [
-  { field: 'code', headerName: 'Letter', pinned: 'left', flex: 0, width: 104, cellStyle: { color: 'var(--wp-accent)', fontWeight: '650' } },
-  { field: 'wellName', headerName: 'Water Well', minWidth: 112, cellStyle: { fontWeight: '600' } },
-  { field: 'field', headerName: 'Field', minWidth: 72 },
-  { field: 'wellNumber', headerName: 'Well No.', minWidth: 86 },
-  { field: 'wellType', headerName: 'Well Type', minWidth: 120 },
-  { field: 'reservoir', headerName: 'Reservoir', minWidth: 112 },
+  { field: 'code', headerName: 'Letter', pinned: 'left', flex: 0, width: 136, cellStyle: { color: 'var(--wp-accent)', fontWeight: '650' } },
+  { field: 'wellName', headerName: 'Water Well Name', minWidth: 170, cellStyle: { fontWeight: '600' } },
+  { field: 'reservoir', headerName: 'Reservoir', minWidth: 180 },
   { field: 'totalDepth', headerName: 'Depth (ft)', minWidth: 90 },
   {
     field: 'status',
@@ -61,6 +58,8 @@ export const WLDA_GRID_COLUMNS: ColDef<WldaGridRow>[] = [
   { field: 'approvedDate', headerName: 'Approved', minWidth: 104 },
   {
     colId: 'actions',
+    // Gives the cell a value to watch, so its delete loader appears.
+    valueGetter: params => params.data?.isDeleting,
     headerName: 'Actions',
     cellRenderer: WldaActionsCellComponent,
     pinned: 'right',

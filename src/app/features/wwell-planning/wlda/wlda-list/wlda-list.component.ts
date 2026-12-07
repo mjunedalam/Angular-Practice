@@ -47,6 +47,8 @@ export class WldaListComponent {
   protected readonly pageSizes = WLDA_GRID_PAGE_SIZES;
   protected readonly pageSize = savedPageSize();
   protected readonly gridHeight = signal(wldaGridHeight(0));
+  /** The grid ends at the pager, so its menus need the whole page to open downwards instead of over the rows. */
+  protected readonly popupParent = document.body;
   protected readonly rowId = (params: { data: WldaGridRow }): string => params.data.key;
 
   protected onPaginationChanged(event: PaginationChangedEvent<WldaGridRow>): void {

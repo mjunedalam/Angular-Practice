@@ -75,7 +75,11 @@
               [attr.aria-busy]="downloading()"
               (click)="download(letterView)"
             >
-              <mat-icon>{{ downloading() ? 'hourglass_top' : 'download' }}</mat-icon>
+              @if (downloading()) {
+                <mat-spinner diameter="16" />
+              } @else {
+                <mat-icon>download</mat-icon>
+              }
             </button>
             @if (store.mode() !== 'create') {
               <button
@@ -85,22 +89,35 @@
                 aria-label="Delete WLDA"
                 matTooltip="Delete"
                 matTooltipClass="ir-attachment-tooltip"
-                [disabled]="store.deleting() || store.saving() || store.selectedRecallBusy() || isSapBusy()"
+                [disabled]="store.deletingKey() !== null || store.saving() || store.selectedRecallBusy() || isSapBusy()"
+                [attr.aria-busy]="store.deletingKey() !== null"
                 (click)="confirmDelete()"
               >
-                <mat-icon>delete</mat-icon>
+                @if (store.deletingKey() !== null) {
+                  <mat-spinner diameter="16" />
+                } @else {
+                  <mat-icon>delete</mat-icon>
+                }
               </button>
             }
             @if (store.mode() === 'edit') {
               <button type="button" class="wlda__ghost" [disabled]="!canSave() || !store.isDirty() || isSapBusy()" [attr.title]="store.draftErrors()[0] || null" (click)="save()">
-                <mat-icon aria-hidden="true">save</mat-icon>
-                {{ store.saving() ? 'Saving…' : 'Save changes' }}
+                @if (isSaving()) {
+                  <mat-spinner diameter="16" />
+                } @else {
+                  <mat-icon aria-hidden="true">save</mat-icon>
+                }
+                {{ isSaving() ? 'Saving…' : 'Save changes' }}
               </button>
             }
             @if (store.mode() === 'create') {
               <button type="button" class="wlda__save" [disabled]="!canSave()" [attr.title]="store.draftErrors()[0] || null" (click)="save()">
-                <mat-icon aria-hidden="true">save</mat-icon>
-                {{ store.saving() ? 'Saving…' : 'Save WLDA' }}
+                @if (isSaving()) {
+                  <mat-spinner diameter="16" />
+                } @else {
+                  <mat-icon aria-hidden="true">save</mat-icon>
+                }
+                {{ isSaving() ? 'Saving…' : 'Save WLDA' }}
               </button>
             }
             @if (canRecall()) {

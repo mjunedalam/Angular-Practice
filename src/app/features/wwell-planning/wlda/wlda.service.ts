@@ -1,10 +1,12 @@
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, map } from 'rxjs';
+import { Observable, catchError, forkJoin, map, of, shareReplay } from 'rxjs';
+import { Aquifer } from '@models/daily-operation/aquifer.model';
+import { DailyOperationService } from '@services/daily-operation.service';
 import { WldaBusinessLine, WldaCreatePayload, WldaCreateResult, WldaLetter, WldaPrewap, WldaUpdatePayload } from '@models/wwell-planning/wlda.model';
 import { ApiResponse } from 'src/app/shared/models/wwell/api-response.model';
 import { ExternalConfigService } from 'src/app/shared/services/external-config.service';
-import { wldaKey } from './wlda.util';
+import { wldaKey, wldaReservoirLabel } from './wlda.util';
 
 /** An exad_rcd_prewap row as `GET /prewaps` returns it (`select a.*`, column names camel-cased; an empty column is
  *  null). Only the columns WLDA reads are listed. */
@@ -26,6 +28,8 @@ interface WldaPrewapRow {
 export class WldaService {
   private readonly http = inject(HttpClient);
   private readonly extConfigService = inject(ExternalConfigService);
+  private readonly dailyOperations = inject(DailyOperationService);
+  private aquifers$: Observable<readonly Aquifer[]> | null = null;
 
   /** BI choice per letter key: there is no column for it, so it lasts only until the page is reloaded. */
   private readonly businessLines = new Map<string, WldaBusinessLine>();
@@ -38,6 +42,25 @@ export class WldaService {
     return { ...letter, businessLine: this.businessLines.get(wldaKey(letter)) };
   }
 
+  /** The aquifer list (aquifer_list), read once. A failed read shows the bare codes and is tried again next time. */
+  private aquifers(): Observable<readonly Aquifer[]> {
+    this.aquifers$ ??= this.dailyOperations.getAquifers().pipe(
+      catchError(() => {
+        this.aquifers$ = null;
+        return of([]);
+      }),
+      shareReplay(1),
+    );
+    return this.aquifers$;
+  }
+
+  /** `targetForm` holds the aquifer code; WLDA only displays it, so the name is added as the rows are read. */
+  private withReservoirNames<T extends { readonly targetForm: string | null }>(rows$: Observable<T[]>): Observable<T[]> {
+    return forkJoin([rows$, this.aquifers()]).pipe(
+      map(([rows, aquifers]) => rows.map(row => ({ ...row, targetForm: wldaReservoirLabel(row.targetForm, aquifers) }))),
+    );
+  }
+
   private get apiUrl(): string {
     const serverUrl = this.extConfigService.settings.planningServiceUrl ?? '';
     return `${serverUrl}/v1`;
@@ -48,19 +71,22 @@ export class WldaService {
    * (EXAD_AGWA_QUERIES_PKG.get_prewap_data_prc).
    */
   getPrewaps(): Observable<WldaPrewap[]> {
-    return this.http.get<ApiResponse<WldaPrewapRow>>(`${this.apiUrl}/prewaps`).pipe(map(res => res.data.map(toPrewap)));
+    return this.withReservoirNames(this.http.get<ApiResponse<WldaPrewapRow>>(`${this.apiUrl}/prewaps`).pipe(map(res => res.data.map(toPrewap))));
   }
 
   /** Every letter of every plan. */
   getLetters(): Observable<WldaLetter[]> {
-    return this.http.get<ApiResponse<WldaLetter>>(`${this.apiUrl}/wlda-letters`).pipe(map(res => res.data.map(letter => this.withBusinessLine(letter))));
+    return this.withReservoirNames(
+      this.http.get<ApiResponse<WldaLetter>>(`${this.apiUrl}/wlda-letters`).pipe(map(res => res.data.map(letter => this.withBusinessLine(letter)))),
+    );
   }
 
   /** One letter (get_wlda_letters_prc with both prewap and letter id), fresh from the database. */
   getLetter(prewapSeq: number, ltrId: number, context?: HttpContext): Observable<WldaLetter> {
-    return this.http
+    const rows$ = this.http
       .get<ApiResponse<WldaLetter>>(`${this.apiUrl}/prewaps/${prewapSeq}/wlda-letters/${ltrId}`, { context })
-      .pipe(map(res => this.withBusinessLine(res.data[0])));
+      .pipe(map(res => res.data.map(letter => this.withBusinessLine(letter))));
+    return this.withReservoirNames(rows$).pipe(map(rows => rows[0]!));
   }
 
   createLetter(prewapSeq: number, payload: WldaCreatePayload): Observable<WldaCreateResult> {

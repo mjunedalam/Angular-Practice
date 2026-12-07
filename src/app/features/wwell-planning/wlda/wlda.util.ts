@@ -9,6 +9,7 @@ import {
   WldaUpdatePayload,
   WldaWorkflowRow,
 } from '@models/wwell-planning/wlda.model';
+import { Aquifer } from '@models/daily-operation/aquifer.model';
 import { ApprovalChainStep, ApprovalStepStatus } from '@models/wwell-planning/wwell-planning.model';
 import { WwellIrListBucket, isIrLegacy, isSapWorkflowRecalled, isSapWorkflowTerminal } from '../wwell-ir/wwell-ir.config';
 import { WWELL_STATUS_COLORS, WwellStatusMeta, wwellStatusMeta } from '../shared/wwell-status.config';
@@ -65,6 +66,14 @@ export function wldaWellName(plan: Pick<WldaPrewap, 'wPrimHid' | 'wNum'> | null)
 /** "Link to Water Well" dropdown label: w_prim_hid and w_num joined the way the IR picker names a well. */
 export function wldaLinkLabel(plan: Pick<WldaPrewap, 'wPrimHid' | 'wNum'>): string {
   return [plan.wPrimHid, plan.wNum].filter(part => !!part?.trim()).join('_');
+}
+
+/** The reservoir as shown everywhere: `CODE - full name` from the aquifer list. A code the list does not name is
+ *  shown as it is. */
+export function wldaReservoirLabel(code: string | null, aquifers: readonly Aquifer[]): string | null {
+  const wanted = code?.trim().toUpperCase();
+  const match = wanted ? aquifers.find(aquifer => aquifer.code?.trim().toUpperCase() === wanted) : undefined;
+  return match?.description ? `${match.code} - ${match.description}` : code;
 }
 
 function utf8Bytes(value: string): number {
@@ -343,9 +352,6 @@ export interface WldaGridRow {
   readonly key: string;
   readonly code: string;
   readonly wellName: string;
-  readonly field: string;
-  readonly wellNumber: string;
-  readonly wellType: string;
   readonly reservoir: string;
   readonly totalDepth: number | null;
   readonly status: string;
@@ -353,17 +359,15 @@ export interface WldaGridRow {
   readonly createdDate: string;
   readonly createdBy: string;
   readonly approvedDate: string;
+  readonly isDeleting: boolean;
 }
 
-export function wldaGridRow(letter: WldaLetter, isRecalling = false): WldaGridRow {
+export function wldaGridRow(letter: WldaLetter, { isRecalling = false, isDeleting = false } = {}): WldaGridRow {
   const badge = wldaBadgeMeta(letter);
   return {
     key: wldaKey(letter),
     code: wldaCode(letter.ltrId),
     wellName: wldaWellName(letter),
-    field: textOf(letter.wPrimHid),
-    wellNumber: textOf(letter.wNum),
-    wellType: textOf(letter.wellType),
     reservoir: textOf(letter.targetForm),
     totalDepth: letter.targetDpth,
     status: isRecalling ? 'Recalling…' : badge.label,
@@ -371,5 +375,6 @@ export function wldaGridRow(letter: WldaLetter, isRecalling = false): WldaGridRo
     createdDate: letter.epCrDataDt?.slice(0, 10) ?? '',
     createdBy: textOf(letter.epCrDataCd),
     approvedDate: letter.sapWfAprvDt?.slice(0, 10) ?? '',
+    isDeleting,
   };
 }

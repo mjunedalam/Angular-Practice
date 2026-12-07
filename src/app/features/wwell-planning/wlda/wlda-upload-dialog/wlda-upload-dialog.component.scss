@@ -1,0 +1,92 @@
+@use '../../shared/wwell-design-tokens' as tokens;
+
+// The multi-file list; colours and card styling come from the shared IR dialog stylesheet.
+.wud__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 45vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.wud__row {
+  flex-shrink: 0;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+.wud__thumb {
+  width: 40px;
+  height: 40px;
+}
+
+.wud__meta {
+  flex: 1;
+}
+
+.wud__error {
+  font-size: tokens.$text-xs;
+}
+
+.wud__ok {
+  color: tokens.$success;
+  font-weight: 600;
+}
+
+.wud__tick {
+  flex-shrink: 0;
+}
+
+.wud__action {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: tokens.$accent;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+
+  mat-icon {
+    width: 18px;
+    height: 18px;
+    font-size: 18px;
+  }
+
+  &:hover:not(:disabled) {
+    background: tokens.$accent-soft;
+  }
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+
+  &:focus-visible {
+    @include tokens.focus-ring;
+  }
+
+  &--remove {
+    color: tokens.$muted;
+
+    &:hover:not(:disabled) {
+      color: tokens.$danger-ink;
+    }
+  }
+}
+
+.wud__hint {
+  margin: 0;
+  font-size: 13px;
+}

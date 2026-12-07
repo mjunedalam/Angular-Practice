@@ -58,12 +58,9 @@ interface WldaState {
   readonly storedAttachments: readonly WldaAttachment[];
   readonly loading: boolean;
   readonly saving: boolean;
-  readonly deleting: boolean;
+  /** `wldaKey` of the letter being deleted, or null. */
+  readonly deletingKey: string | null;
   readonly loadError: string | null;
-  /** The one-file upload dialog for a saved letter: in flight, byte progress (null = unknown), last failure. */
-  readonly uploadingFile: boolean;
-  readonly uploadPercent: number | null;
-  readonly uploadError: string | null;
   /** The selected letter's SAP approval chain (read live from SAP's GET /display) and whether it is loading. */
   readonly approvalChain: readonly ApprovalChainStep[];
   readonly approvalLoading: boolean;
@@ -84,11 +81,8 @@ const initialState: WldaState = {
   storedAttachments: [],
   loading: false,
   saving: false,
-  deleting: false,
+  deletingKey: null,
   loadError: null,
-  uploadingFile: false,
-  uploadPercent: null,
-  uploadError: null,
   approvalChain: [],
   approvalLoading: false,
   recallRequestingKeys: [],
@@ -513,32 +507,20 @@ export const WldaStore = signalStore(
     }
 
     return {
-      /** Uploads one file straight to the opened letter's S3 folder (edit mode) and lists it on success. */
-      uploadLetterFile(file: File): void {
+      /** Uploads one file straight to the opened letter's S3 folder (edit mode), emitting its percent, and lists it
+       *  once stored. The error carries a message to show. */
+      uploadLetterFile(file: File): Observable<number> {
         const letter = store.selectedLetter();
-        if (!letter || store.uploadingFile()) return;
-        patchState(store, { uploadingFile: true, uploadPercent: null, uploadError: null });
-        s3.store(file, wldaS3Prefix(letter.prewapSeq, letter.ltrId), networkId(), file.name).subscribe({
-          next: ({ percent, response }) => {
-            if (!response) {
-              patchState(store, { uploadPercent: percent });
-              return;
-            }
-            patchState(store, {
-              uploadingFile: false,
-              uploadPercent: null,
-              storedAttachments: [...store.storedAttachments(), { key: response.key, name: file.name, pendingIndex: null }],
-            });
-            notify.info(`${file.name} uploaded.`);
-          },
-          error: (err: unknown) =>
-            patchState(store, { uploadingFile: false, uploadPercent: null, uploadError: errorMessage(err, `Failed to upload ${file.name}`) }),
-        });
-      },
-
-      /** Clears a previous upload failure before the next file's dialog opens. */
-      resetUpload(): void {
-        patchState(store, { uploadError: null, uploadPercent: null });
+        if (!letter) return throwError(() => new Error('Open a letter before uploading'));
+        const key = wldaKey(letter);
+        return s3.store(file, wldaS3Prefix(letter.prewapSeq, letter.ltrId), networkId(), file.name).pipe(
+          tap(({ response }) => {
+            if (!response || store.selectedKey() !== key) return;
+            patchState(store, { storedAttachments: [...store.storedAttachments(), { key: response.key, name: file.name, pendingIndex: null }] });
+          }),
+          map(({ percent }) => percent),
+          catchError((err: unknown) => throwError(() => new Error(errorMessage(err, `Failed to upload ${file.name}`)))),
+        );
       },
 
       loadAll(): void {
@@ -761,8 +743,8 @@ export const WldaStore = signalStore(
        *  The files are listed first: a letter deleted from the grid was never opened, so they aren't loaded. */
       deleteLetter(key: string | null = store.selectedKey()): void {
         const letter = key === null ? undefined : listedLetter(key);
-        if (!letter || store.deleting() || isRecallLocked(letter) || hasLiveWldaWorkflow(letter)) return;
-        patchState(store, { deleting: true });
+        if (!letter || store.deletingKey() !== null || isRecallLocked(letter) || hasLiveWldaWorkflow(letter)) return;
+        patchState(store, { deletingKey: key });
         let isUnlisted = false;
 
         s3.search(`${wldaS3Prefix(letter.prewapSeq, letter.ltrId)}/`)
@@ -777,7 +759,7 @@ export const WldaStore = signalStore(
           .subscribe({
             next: orphaned => {
               patchState(store, {
-                deleting: false,
+                deletingKey: null,
                 letters: store.letters().filter(item => wldaKey(item) !== key),
                 ...(store.selectedKey() === key ? { draft: null, selectedKey: null, storedAttachments: [] } : {}),
               });
@@ -785,7 +767,7 @@ export const WldaStore = signalStore(
               if (isUnlisted || orphaned.length > 0) notify.error('Letter deleted, but its stored files could not all be removed.');
             },
             error: (err: unknown) => {
-              patchState(store, { deleting: false });
+              patchState(store, { deletingKey: null });
               notify.error(errorMessage(err, 'Failed to delete the WLDA letter'));
             },
           });

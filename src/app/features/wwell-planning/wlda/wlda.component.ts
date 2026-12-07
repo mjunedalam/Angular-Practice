@@ -43,7 +43,11 @@ export class WldaComponent implements ComponentCanDeactivate {
 
   protected readonly rows = computed(() => {
     const recalling = this.store.recallRequestingKeys();
-    return this.store.letters().map(letter => wldaGridRow(letter, recalling.includes(wldaKey(letter))));
+    const deleting = this.store.deletingKey();
+    return this.store.letters().map(letter => {
+      const key = wldaKey(letter);
+      return wldaGridRow(letter, { isRecalling: recalling.includes(key), isDeleting: key === deleting });
+    });
   });
 
   /** What the sheet shows: the draft while creating, the saved letter (with draft overrides) otherwise. */
@@ -77,6 +81,8 @@ export class WldaComponent implements ComponentCanDeactivate {
   });
 
   protected readonly isSapBusy = computed(() => this.store.sapProgress() !== null);
+  /** A create or save is running; submitting has its own loader on the Submit button. */
+  protected readonly isSaving = computed(() => this.store.saving() && !this.isSubmitting());
   protected readonly isReopening = computed(() => this.store.sapProgress() === WWELL_SAP_PROGRESS.reopening);
   protected readonly isSubmitting = computed(() => {
     const progress = this.store.sapProgress();
@@ -345,26 +351,14 @@ export class WldaComponent implements ComponentCanDeactivate {
     return viewOfLetter(latest.letter, attachments, draft, latest.chain, this.store.distribution());
   }
 
-  /** Each picked file gets its own upload dialog, one after another: a saved letter uploads now, a new one stages the file for Create. */
+  /** Every picked file is listed in one dialog: a saved letter uploads them now, a new one stages them for Create. */
   protected uploadPicked(files: readonly File[]): void {
-    const [file, ...rest] = files;
-    if (!file) return;
-    const canUpload = this.store.mode() === 'edit';
-    this.store.resetUpload();
-    this.dialog
-      .open<WldaUploadDialogComponent, unknown, boolean>(WldaUploadDialogComponent, {
-        data: { store: this.store, file, canUpload },
-        panelClass: 'ir-upload-panel',
-        autoFocus: false,
-      })
-      .afterClosed()
-      .subscribe(accepted => {
-        if (accepted && !canUpload) {
-          const draft = this.store.draft();
-          if (draft) this.store.patchDraft({ files: [...draft.files, file] });
-        }
-        this.uploadPicked(rest);
-      });
+    if (files.length === 0) return;
+    this.dialog.open(WldaUploadDialogComponent, {
+      data: { store: this.store, files, canUpload: this.store.mode() === 'edit' },
+      panelClass: 'ir-upload-panel',
+      autoFocus: false,
+    });
   }
 
   /** The toolbar's bin deletes the open letter; the grid's names its row. */
