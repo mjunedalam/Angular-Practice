@@ -2211,4 +2211,7 @@ on the final architecture — each step driven by a specific user correction, no
 - agwa-planning: `GET /prewaps` now returns all 24 columns (empty ones as `null`; applies to every map-row query, via `quarkus.mybatis.call-setters-on-nulls`).
 - agwa-planning paths changed from `/planning/api/v1/...` to `/v1/...` (the gateway already adds `/api/planning`); the three Angular planning services follow. Deploy both together.
 - WLDA in the sidebar always opens the table with freshly read letters, from any WLDA screen or another page (unsaved edits are confirmed first).
+- WLDA attachments: several picked files now open one dialog listing them all, each with its own upload and remove buttons, plus Upload all.
+- WLDA loaders: the same in-button spinner as IR on Create, Save, Delete (toolbar and table) and Download (Submit and Recall already had it).
+- WLDA reservoir: shown as `CODE - full name` everywhere, looked up by `targetForm` in the aquifer list (same call as IR). The local DB has no `aquifer_list`, so local shows codes only.
 - WLDA motion: opening a letter, going back, View/Edit and tab changes now fade and slide in (off for reduced-motion users).
