@@ -2205,3 +2205,10 @@ on the final architecture — each step driven by a specific user correction, no
 - "Initiated By" on the sheet and PDF shows "Manager" with the division on the line below: "Groundwater Div" (BI 58) or "SA Oil Drilling Engineering Div." (BI 60).
 - The BI toggle now also shows in Edit.
 - No column yet: the choice is held in memory only, so after a page reload a letter falls back to BI 60.
+- Scrollbars are hidden across the WLDA page and the "Link to Water Well" dropdown; scrolling still works.
+- PDF: long names and titles now wrap inside the SAP workflow table instead of overlapping. Field, Well No. and Well Type/Reservoir values are centred in their cells (PDF and sheet).
+- Navigation: WLDA now opens on an AG Grid of all letters (one search across all columns, sorting, paging: 10 rows by default, the user's own choice is remembered) instead of the side list and status chips. A row opens the letter read-only; the pencil opens it for editing; the bin deletes after confirmation, including its stored files.
+- agwa-planning: `GET /prewaps` now returns all 24 columns (empty ones as `null`; applies to every map-row query, via `quarkus.mybatis.call-setters-on-nulls`).
+- agwa-planning paths changed from `/planning/api/v1/...` to `/v1/...` (the gateway already adds `/api/planning`); the three Angular planning services follow. Deploy both together.
+- WLDA in the sidebar always opens the table with freshly read letters, from any WLDA screen or another page (unsaved edits are confirmed first).
+- WLDA motion: opening a letter, going back, View/Edit and tab changes now fade and slide in (off for reduced-motion users).
