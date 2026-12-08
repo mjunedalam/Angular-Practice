@@ -1,0 +1,78 @@
+Subject: EASD-GDSD / agwa-planning: Nexus IQ exception request for
+         CVE-2026-107912 and CVE-2026-142546
+
+
+Hi Team,
+
+Nexus IQ is showing two security issues in agwa-planning, and it does not
+suggest any other version to fix them.
+
+------------------------------------------------------------------------
+1. CVE-2026-107912  (CVSS 7.7)
+   io.quarkus:quarkus-vertx-http:3.33.4.redhat-00005
+------------------------------------------------------------------------
+
+Status: Already fixed in the version we use. Nexus IQ is still flagging it.
+
+- The flaw:
+  Quarkus's separate management interface could apply security rules to the
+  wrong paths, letting a caller bypass authorization on management
+  endpoints.
+
+- The fix:
+  Red Hat released it on 5 November 2026 in Red Hat build of Quarkus
+  3.33.4.SP3 (RHSA-2026:95289).
+
+- Our version:
+  We are on 3.33.4.SP3, which includes
+  quarkus-vertx-http:3.33.4.redhat-00005. Red Hat's CVE page names this
+  exact artifact version as a fixed one (listed under RHSA-2026:95622).
+
+- Extra safeguard:
+  The management interface is also disabled in our application
+  (quarkus.management.enabled=false).
+
+- Request:
+  Please review this as a false positive and mark it Not Applicable.
+
+- Reference:
+  https://access.redhat.com/security/cve/cve-2026-107912
+
+
+------------------------------------------------------------------------
+2. CVE-2026-142546  (CVSS 8.7)
+   com.fasterxml.jackson.core:jackson-databind:2.21.9
+------------------------------------------------------------------------
+
+Status: No fixed release is available yet.
+
+- The flaw:
+  Jackson (the library that reads JSON) can copy the same data again and
+  again for certain deeply nested requests, which can slow down the
+  application.
+
+- What we did:
+  We upgraded from 2.21.8.redhat-00001 to 2.21.9, the latest release on
+  this line.
+
+- The fix:
+  It is listed for 2.21.10, which is not released yet. Red Hat has
+  published no advisory for this CVE.
+
+- Risk:
+  Low. The example trigger given for this issue is a JSON feature where the
+  request itself decides which type of object to create. We found no use of
+  this feature in our application code.
+
+- Request:
+  Please grant a 30-day waiver. We will upgrade once the fixed release is
+  available.
+
+- Reference:
+  https://github.com/FasterXML/jackson-databind/issues/6482
+
+
+I have already raised a waiver request for both issues. Could you please
+review and approve them?
+
+Thanks

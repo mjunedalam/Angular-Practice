@@ -36,6 +36,14 @@
             </dependency>
 
 
+            <!-- Nexus IQ jackson-databind: 2.21.9 is newer than the platform-managed version.
+                 Remove once the Quarkus platform provides 2.21.9 or later. -->
+            <dependency>
+                <groupId>com.fasterxml.jackson.core</groupId>
+                <artifactId>jackson-databind</artifactId>
+                <version>2.21.9</version>
+            </dependency>
+
             <dependency>
                 <groupId>${quarkus.platform.group-id}</groupId>
                 <artifactId>${quarkus.platform.artifact-id}</artifactId>

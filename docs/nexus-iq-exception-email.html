@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>EASD-GDSD / agwa-planning: Nexus IQ exception request</title>
+</head>
+<body style="font-family: Calibri, Arial, sans-serif; font-size: 11pt; color: #000000;">
+
+<p>Hi Team,</p>
+
+<p>Nexus IQ is showing two security issues in agwa-planning, and it does not suggest any other version to fix them.</p>
+
+<p style="font-size: 12pt; color: #1F4E79;"><b>1. CVE-2026-107912 (CVSS 7.7)</b><br>
+<span style="font-size: 11pt;">io.quarkus:quarkus-vertx-http:3.33.4.redhat-00005</span></p>
+
+<p><b>Status: Already fixed in the version we use. Nexus IQ is still flagging it.</b></p>
+
+<ul>
+  <li><b>The flaw:</b> Quarkus's separate management interface could apply security rules to the wrong paths, letting a caller bypass authorization on management endpoints.</li>
+  <li><b>The fix:</b> Red Hat released it on 5 November 2026 in Red Hat build of Quarkus 3.33.4.SP3 (RHSA-2026:95289).</li>
+  <li><b>Our version:</b> We are on 3.33.4.SP3, which includes quarkus-vertx-http:3.33.4.redhat-00005. Red Hat's CVE page names this exact artifact version as a fixed one (listed under RHSA-2026:95622).</li>
+  <li><b>Extra safeguard:</b> The management interface is also disabled in our application (quarkus.management.enabled=false).</li>
+  <li><b>Request:</b> Please review this as a false positive and mark it Not Applicable.</li>
+  <li><b>Reference:</b> <a href="https://access.redhat.com/security/cve/cve-2026-107912">https://access.redhat.com/security/cve/cve-2026-107912</a></li>
+</ul>
+
+<p style="font-size: 12pt; color: #1F4E79;"><b>2. CVE-2026-142546 (CVSS 8.7)</b><br>
+<span style="font-size: 11pt;">com.fasterxml.jackson.core:jackson-databind:2.21.9</span></p>
+
+<p><b>Status: No fixed release is available yet.</b></p>
+
+<ul>
+  <li><b>The flaw:</b> Jackson (the library that reads JSON) can copy the same data again and again for certain deeply nested requests, which can slow down the application.</li>
+  <li><b>What we did:</b> We upgraded from 2.21.8.redhat-00001 to 2.21.9, the latest release on this line.</li>
+  <li><b>The fix:</b> It is listed for 2.21.10, which is not released yet. Red Hat has published no advisory for this CVE.</li>
+  <li><b>Risk:</b> Low. The example trigger given for this issue is a JSON feature where the request itself decides which type of object to create. We found no use of this feature in our application code.</li>
+  <li><b>Request:</b> Please grant a 30-day waiver. We will upgrade once the fixed release is available.</li>
+  <li><b>Reference:</b> <a href="https://github.com/FasterXML/jackson-databind/issues/6482">https://github.com/FasterXML/jackson-databind/issues/6482</a></li>
+</ul>
+
+<p>I have already raised a waiver request for both issues. Could you please review and approve them?</p>
+
+<p>Thanks</p>
+
+</body>
+</html>

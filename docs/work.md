@@ -2222,3 +2222,9 @@ on the final architecture — each step driven by a specific user correction, no
 - "Failed to load WLDA letters" was the local planning backend restarting on a platform version that does not exist (`3.33.4.SP3-redhat-00005`). Set back to `3.33.4.SP3-redhat-00001`; `00005` is only the version of `quarkus-vertx-http` inside it.
 - Follow-up: gray under a short table still read as a split, so the list screen is now one `--wp-surface` to every edge (`.wlda` without an open letter). An open letter keeps the page background.
 - WLDA PDF: the signed-in user's network ID is tiled diagonally on every page, matching the IR letter, on both Download and the copy sent to SAP. The on-screen letter and attachments are not stamped.
+
+## 2026-12-08 — Nexus IQ jackson-databind
+- Pinned jackson-databind to 2.21.9 (upstream build) in the planning pom; platform ships 2.21.8.redhat-00001. Compiles; tests and Nexus rescan not run.
+- CVE-2026-142546 / GHSA-268j-6pjg-73vh are only fixed in 2.21.10 (unreleased).
+- Rescan: only CVE-2026-142546 (8.7) left on 2.21.9. No release has the fix yet (2.21.10 / 2.23.1 unreleased). Drafted a waiver request; kept 2.21.9.
+- Mitigation for CVE-2026-142546 (local backend): JSON nesting depth capped at 50 (JsonReadLimitsCustomizer) and quarkus.http.limits.max-body-size=5M (properties file is not in git). Temporary test passed; 6 MB body returns 413. Not yet in office.
