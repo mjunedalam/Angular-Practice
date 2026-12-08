@@ -11,6 +11,7 @@ import { WldaLetter, WldaLetterView } from '@models/wwell-planning/wlda.model';
 import { ComponentCanDeactivate } from '@guards/unsaved-changes.guard';
 import { NotificationService } from '@shared/components/notification/notification.service';
 import { ActionConfirmDialogService } from '@shared/components/action-confirm-dialog/action-confirm-dialog.service';
+import { AuthStore } from '../../auth/store/auth.store';
 import { WwellApprovalWorkflowCardComponent } from '../shared/wwell-approvals/wwell-approval-workflow-card/wwell-approval-workflow-card.component';
 import { isSapWorkflowTerminal } from '../wwell-ir/wwell-ir.config';
 import { WldaStore } from './store/wlda.store';
@@ -36,6 +37,7 @@ export class WldaComponent implements ComponentCanDeactivate {
   private readonly confirmDialog = inject(ActionConfirmDialogService);
   private readonly notify = inject(NotificationService);
   private readonly dialog = inject(MatDialog);
+  private readonly authStore = inject(AuthStore);
 
   protected readonly downloading = signal(false);
   protected readonly statusMeta = WLDA_STATUS_META;
@@ -333,7 +335,7 @@ export class WldaComponent implements ComponentCanDeactivate {
     this.downloading.set(true);
     try {
       const printed = await this.latestView(view);
-      await downloadWldaPdf(printed, `${printed.status === 'draft' ? 'WLDA-draft' : printed.code}.pdf`);
+      await downloadWldaPdf(printed, `${printed.status === 'draft' ? 'WLDA-draft' : printed.code}.pdf`, this.authStore.networkId() ?? '');
     } catch {
       this.notify.error('Could not generate the WLDA PDF.');
     } finally {

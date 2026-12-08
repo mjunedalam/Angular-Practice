@@ -41,6 +41,12 @@
   gap: var(--wwell-gutter);
   height: 100%;
   padding: var(--wwell-gutter);
+
+  // The list screen is a single surface to every edge, so a short table leaves no differently coloured band under it.
+  // An open letter keeps the page background, which sets its panels apart.
+  &:not(:has(.wlda__detail)) {
+    background: tokens.$surface;
+  }
 }
 
 .wlda__create-btn {

@@ -1,4 +1,4 @@
-import { PDFDocument, PDFFont, PDFPage, RGB, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, PDFFont, PDFPage, RGB, StandardFonts, degrees, rgb } from 'pdf-lib';
 import { WldaLetterView } from '@models/wwell-planning/wlda.model';
 import {
   WLDA_DISTRIBUTION_PLACEHOLDER,
@@ -14,6 +14,9 @@ const PAGE_HEIGHT = 841.89;
 const MARGIN = 34;
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
 const BOTTOM_LIMIT = 48;
+
+/** The tiled user stamp, with the same look as the one on the IR letter. */
+const WATERMARK = { size: 13, opacity: 0.09, angle: 45, spacingX: 170, spacingY: 130, color: rgb(0.5, 0.5, 0.5) };
 
 const INK = rgb(0.08, 0.1, 0.13);
 const LABEL = rgb(0.36, 0.4, 0.45);
@@ -354,8 +357,24 @@ function drawDistribution(sheet: Sheet, view: WldaLetterView): void {
   sheet.y += 26 + used;
 }
 
+/** Repeats `text` diagonally across every page, so a leaked copy can be traced to whoever produced it. */
+function drawWatermark(doc: PDFDocument, text: string, font: PDFFont): void {
+  const safe = printable(text.toUpperCase(), font);
+  const { size, opacity, angle, spacingX, spacingY, color } = WATERMARK;
+  const half = font.widthOfTextAtSize(safe, size) / 2;
+  const radians = (angle * Math.PI) / 180;
+  doc.getPages().forEach(page => {
+    // One tile past every edge, so the slanted grid still covers the corners.
+    for (let y = -spacingY; y <= PAGE_HEIGHT + spacingY; y += spacingY) {
+      for (let x = -spacingX; x <= PAGE_WIDTH + spacingX; x += spacingX) {
+        page.drawText(safe, { x: x - half * Math.cos(radians), y: y - half * Math.sin(radians), size, font, color, opacity, rotate: degrees(angle) });
+      }
+    }
+  });
+}
+
 /** Builds the WLDA letter as a PDF laid out like Aramco Form 6208, followed by the SAP workflow table and distribution list. */
-export async function buildWldaPdf(view: WldaLetterView, { omitWorkflowTable = false } = {}): Promise<Uint8Array> {
+export async function buildWldaPdf(view: WldaLetterView, { omitWorkflowTable = false, watermark = '' } = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(`${view.code} — Well Location & Drilling Approval`);
   const fonts: Fonts = {
@@ -370,12 +389,13 @@ export async function buildWldaPdf(view: WldaLetterView, { omitWorkflowTable = f
   drawRelocationAndRemarks(sheet, view);
   if (!omitWorkflowTable) drawWorkflowTable(sheet, view);
   drawDistribution(sheet, view);
+  if (watermark.trim()) drawWatermark(doc, watermark.trim(), fonts.bold);
   return doc.save();
 }
 
 /** Browser download of the generated PDF under `fileName`. */
-export async function downloadWldaPdf(view: WldaLetterView, fileName: string): Promise<void> {
-  const bytes = await buildWldaPdf(view);
+export async function downloadWldaPdf(view: WldaLetterView, fileName: string, watermark = ''): Promise<void> {
+  const bytes = await buildWldaPdf(view, { watermark });
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }));
   const link = document.createElement('a');
   link.href = url;

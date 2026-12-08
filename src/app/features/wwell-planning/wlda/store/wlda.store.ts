@@ -241,7 +241,7 @@ export const WldaStore = signalStore(
               const objects = res.objects;
               const stored = objects.map(object => ({ key: object.OBJ_KEY, name: object.ORIGINAL_FILENAME, pendingIndex: null }));
               const code = wldaCode(letter.ltrId);
-              const letter$ = from(buildWldaPdf(viewOfLetter(submitted, stored, null, [], store.distribution()), { omitWorkflowTable: true })).pipe(
+              const letter$ = from(buildWldaPdf(viewOfLetter(submitted, stored, null, [], store.distribution()), { omitWorkflowTable: true, watermark: networkId() })).pipe(
                 switchMap(bytes => bytesToBase64(bytes)),
                 map((b64): SapAttachmentFile => ({ file_name: `${code}-letter.pdf`, b64 })),
               );

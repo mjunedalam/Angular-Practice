@@ -15,7 +15,7 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
         <quarkus.platform.group-id>com.redhat.quarkus.platform</quarkus.platform.group-id>
-        <quarkus.platform.version>3.33.4.SP3-redhat-00005</quarkus.platform.version>
+        <quarkus.platform.version>3.33.4.SP3-redhat-00001</quarkus.platform.version>
         <quarkus.mybatis.version>2.4.1</quarkus.mybatis.version>
         <skipITs>true</skipITs>
         <checkstyle-plugin.version>3.6.0</checkstyle-plugin.version>

@@ -2215,3 +2215,10 @@ on the final architecture — each step driven by a specific user correction, no
 - WLDA loaders: the same in-button spinner as IR on Create, Save, Delete (toolbar and table) and Download (Submit and Recall already had it).
 - WLDA reservoir: shown as `CODE - full name` everywhere, looked up by `targetForm` in the aquifer list (same call as IR). The local DB has no `aquifer_list`, so local shows codes only.
 - WLDA motion: opening a letter, going back, View/Edit and tab changes now fade and slide in (off for reduced-motion users).
+
+## 2026-12-08 — WLDA list on one background
+
+- Removed the list's white card, which ended at the pager and split the screen. The page is now one background; only the table is raised (`--wp-shadow-2`). Checked in light and dark.
+- "Failed to load WLDA letters" was the local planning backend restarting on a platform version that does not exist (`3.33.4.SP3-redhat-00005`). Set back to `3.33.4.SP3-redhat-00001`; `00005` is only the version of `quarkus-vertx-http` inside it.
+- Follow-up: gray under a short table still read as a split, so the list screen is now one `--wp-surface` to every edge (`.wlda` without an open letter). An open letter keeps the page background.
+- WLDA PDF: the signed-in user's network ID is tiled diagonally on every page, matching the IR letter, on both Download and the copy sent to SAP. The on-screen letter and attachments are not stamped.
