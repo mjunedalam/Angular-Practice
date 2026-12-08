@@ -2228,3 +2228,16 @@ on the final architecture — each step driven by a specific user correction, no
 - CVE-2026-142546 / GHSA-268j-6pjg-73vh are only fixed in 2.21.10 (unreleased).
 - Rescan: only CVE-2026-142546 (8.7) left on 2.21.9. No release has the fix yet (2.21.10 / 2.23.1 unreleased). Drafted a waiver request; kept 2.21.9.
 - Mitigation for CVE-2026-142546 (local backend): JSON nesting depth capped at 50 (JsonReadLimitsCustomizer) and quarkus.http.limits.max-body-size=5M (properties file is not in git). Temporary test passed; 6 MB body returns 413. Not yet in office.
+- Daily operations pom: removed the netty 4.1.138 pins (they downgraded the platform netty). Resolves to 4.1.139.Final-redhat-00001, which has the fix for CVE-2026-142441/142443/142450. Nexus rescan not run.
+
+## 2026-12-08 — IR letter PDF: all text flush left
+
+- Planning backend `irLetter.html`: removed the section-text (20pt) and footnote (26pt) indents; table headers and cells are left-aligned.
+- `LegacyIrTextUtil.strip` now also removes leading non-breaking/wide spaces on each line of remarks.
+- Affects both Download PDF and the SAP submission. 34 letter tests pass on a scratch copy; preview PDF checked. Office backend still needs both files.
+
+## 2026-12-08 — Liner label follows the Liner Depth box
+
+- Completion liner callout is now "+/- Nft of Liner (Screen)" (screen, screen + gravel pack) or "+/- Nft of Pre Perf Liner"; blank shows the name only. No target depth on that label or its hover card.
+- Liner is drawn to the entered figure only when it is below the last casing shoe, otherwise to target depth.
+- 230 related tests, type check and lint pass; both labels checked live on IR-9083 without saving.

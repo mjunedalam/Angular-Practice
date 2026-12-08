@@ -139,7 +139,8 @@ function renderOpenHoleAndScreen({
     animateLabel(ohLG, ohLabelStart, animation);
   }
 
-  if (shouldDrawLS) {
+  // A completion liner already carries its own callout, so no second screen label beside it.
+  if (shouldDrawLS && !data.casings.some(casing => casing.linerCallout)) {
     const shoeDepth = resolveCompletionTopDepth(data.casings, data.drlgCasings);
     const fallbackFt = liner ? liner.csgDepth - shoeDepth : completionBottomDepth - shoeDepth;
     const screenLabel = wellDesign?.lsRemarks ?? (liner?.csgRemarks ?? `+/- ${fallbackFt.toLocaleString()} ft of Screen`);
@@ -285,7 +286,7 @@ function renderPrePerforatedLiner({
   // showed up even when populated. Prefer the remarks text itself over perfTitle's generic
   // "Pre Perf Liner"/"Perforated Interval" fallback.
   // A liner anchors the interval → the liner's own label already carries these remarks (liner.renderer.ts), so no second label.
-  if (perfInfo.linerOdSz) return;
+  if (perfInfo.linerOdSz || data.casings.some(casing => casing.linerCallout)) return;
   const perfLabel = wellDesign.perforatedRemarks ?? perfTitle;
   const perfLY = perfTopPx + (perfBottomPx - perfTopPx) * 0.7;
   const perfLG = rootG.append('g').attr('class', 'perf-label');

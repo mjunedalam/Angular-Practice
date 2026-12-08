@@ -2,7 +2,7 @@ import { easeCubicInOut } from 'd3-ease';
 import 'd3-transition';
 
 import { ANIM, DiagramLayout } from '@models/well-design/wellbore-diagram.model';
-import { ICasingIR } from '@shared/models/wwell/casing-ir.model';
+import { ICasingIR, LinerCallout } from '@shared/models/wwell/casing-ir.model';
 import { IDrlgCsg } from '@shared/models/wwell/drlg-csg.model';
 import { IWellDesign } from '@shared/models/wwell/well-design.model';
 import {
@@ -27,6 +27,7 @@ export interface LinerEntry {
      *  an explicitly entered IR TOL) — false when it's a computed attach-point fallback (last
      *  casing/liner shoe). Gates whether the "TOL @ ..." label/tooltip row is shown at all. */
     readonly hasActualTop: boolean;
+    readonly callout?: LinerCallout;
 }
 
 export interface RenderLinersOptions {
@@ -80,6 +81,7 @@ export interface RawLinerEntry {
     readonly hasActual: boolean;
     /** See `LinerEntry.hasActualTop` — carried through unchanged by `attachRenderFlags`. */
     readonly hasActualTop: boolean;
+    readonly callout?: LinerCallout;
 }
 
 /**
@@ -318,6 +320,7 @@ function rawLinersFromIR(casings: ICasingIR[], drlgCasings: IDrlgCsg[]): RawLine
             botDepth,
             hasActual: hasActualBot,
             hasActualTop,
+            callout: csg.linerCallout,
         };
     });
 
@@ -512,7 +515,7 @@ function renderLinerLabels({
         const primaryLabel = lg.append('text').attr('class', 'casing-label__primary')
             .attr('fill', primaryFill)
             .attr('x', labelX).attr('y', shoeY + 4)
-            .text(`${inchLabel(liner.odSz)} Liner @ ${liner.botDepth.toLocaleString()}${screenTag}${prePerfTag}${actualStar}`);
+            .text(liner.callout?.text ?? `${inchLabel(liner.odSz)} Liner @ ${liner.botDepth.toLocaleString()}${screenTag}${prePerfTag}${actualStar}`);
         if (liner.isScreen) primaryLabel.style('font-weight', '900');
         fitLabelToRoom(primaryLabel, labelX, layout.wellboreViewWidth);
         animateLabel(lg, labelsStart, animation);

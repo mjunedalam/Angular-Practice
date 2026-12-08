@@ -516,10 +516,16 @@ function buildCasingTooltipController(
         if (liner.hasActualTop) {
             rows.push({ label: 'Top (TOL)', value: `${liner.topDepth.toLocaleString()} ft` });
         }
-        rows.push(
-            { label: 'Bottom Depth', value: `${liner.botDepth.toLocaleString()} ft`, hilite: liner.hasActual },
-            { label: 'Length', value: `${length.toLocaleString()} ft` },
-        );
+        if (liner.callout) {
+            // A completion liner states only the footage that was entered, never the depth it is drawn to.
+            const entered = liner.callout.lengthFt;
+            rows.push({ label: 'Liner Depth', value: entered === null ? '—' : `+/- ${entered} ft` });
+        } else {
+            rows.push(
+                { label: 'Bottom Depth', value: `${liner.botDepth.toLocaleString()} ft`, hilite: liner.hasActual },
+                { label: 'Length', value: `${length.toLocaleString()} ft` },
+            );
+        }
         renderCard(`${inchLabel(liner.odSz)} ${typeName}`, badge, accent, rows, liner.halfWidth, mouseX, mouseY);
     };
 
