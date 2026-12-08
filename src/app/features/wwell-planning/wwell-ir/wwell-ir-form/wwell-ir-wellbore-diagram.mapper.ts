@@ -231,15 +231,12 @@ function withCompletionLiner(
   const alreadyDeclared = rows.some(row => row.type === LINER_TYPE && parseInchSize(row.sizeIn) === wantedSize);
   if (alreadyDeclared) return [...rows];
 
-  // Drawn to the entered depth only when that lies below the last casing shoe; a blank or shorter figure is a footage,
-  // so the liner runs to the target depth. Its top is left null so the renderer hangs it from the last casing shoe.
-  const lastShoeFt = Math.max(0, ...rows.filter(row => row.type !== LINER_TYPE).map(row => row.depthFtBgl ?? 0));
-  const entered = programMain.linerDepthFt;
-  const depthFtBgl = entered !== null && entered > lastShoeFt ? entered : targetDepthFt;
-  return [...rows, { type: LINER_TYPE, sizeIn: linerSize, depthFtBgl, tolFtBgl: null, remarks: '' }];
+  // Always runs to the target depth: the entered Liner Depth is label text only (see withLinerCallout).
+  // Its top is left null so the renderer hangs it from the last casing shoe.
+  return [...rows, { type: LINER_TYPE, sizeIn: linerSize, depthFtBgl: targetDepthFt, tolFtBgl: null, remarks: '' }];
 }
 
-/** Writes the completion pick's own callout on its liner: "+/- 1570ft of Pre Perf Liner" / "+/- 1570ft of Liner (Screen)".
+/** Writes the completion pick's own callout on its liner: "+/- 1570 ft of Pre Perf Liner" / "+/- 1570 ft of Liner (Screen)".
  *  A liner typed into the Casing table keeps its usual label until a Liner Depth is entered. */
 function withLinerCallout(
   casings: readonly ICasingIR[],
@@ -255,7 +252,7 @@ function withLinerCallout(
   if (lengthFt === null && isDeclared) return [...casings];
 
   const name = programMain.completionType === WWELL_COMPLETION_TYPE.PRE_PERFORATED_LINER ? 'Pre Perf Liner' : 'Liner (Screen)';
-  const callout = { text: lengthFt === null ? name : `+/- ${lengthFt}ft of ${name}`, lengthFt };
+  const callout = { text: lengthFt === null ? name : `+/- ${lengthFt} ft of ${name}`, lengthFt };
   return casings.map(casing =>
     casing.csgType === LINER_TYPE && parseInchSize(casing.csgSize) === wantedSize ? { ...casing, linerCallout: callout } : casing,
   );
@@ -413,8 +410,7 @@ function sizedLabel(size: string | null, label: string): string {
   return size ? `${size} ${label}` : label;
 }
 
-/** Where the picked liner ends — optional: no depth means the target depth. (Its top always hangs from
- *  the last casing shoe, the renderer's own fallback.) */
+/** The footage entered for the picked liner — optional, and only ever label text; it never positions the drawing. */
 interface LinerExtent {
   readonly depthFt: number | null;
 }

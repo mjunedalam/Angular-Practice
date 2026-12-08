@@ -331,12 +331,12 @@ describe('Completion liner → diagram', () => {
     expect(rule.targetLiner).not.toBeNull();
   });
 
-  it('uses the entered liner depth, defaults to the target depth when blank, and always hangs from the last casing shoe', () => {
+  it('draws the completion liner to the target depth whatever Liner Depth is entered, hanging from the last casing shoe', () => {
     const casing = [{ type: 'Surface', sizeIn: '13 3/8"', depthFtBgl: 500, tolFtBgl: null, remarks: null }];
     const given = buildWellboreDiagramDataFromIntegratedRequirement(
       withProgram({ completionType: 'Liner Screen', linerSizeIn: '7"', linerDepthFt: 700 }, casing),
     );
-    expect(given.casings).toContainEqual(expect.objectContaining({ csgType: 'Liner', csgSize: '7"', csgDepth: 700 }));
+    expect(given.casings).toContainEqual(expect.objectContaining({ csgType: 'Liner', csgSize: '7"', csgDepth: given.targetDepth }));
 
     const blank = buildWellboreDiagramDataFromIntegratedRequirement(
       withProgram({ completionType: 'Liner Screen', linerSizeIn: '7"', linerDepthFt: null }, casing),
